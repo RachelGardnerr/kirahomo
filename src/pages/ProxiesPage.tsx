@@ -2,16 +2,17 @@ import React, { useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  Columns2,
   Filter,
-  LayoutGrid,
   List,
   RefreshCw,
+  Rows2,
   Search,
   Sparkles,
   Zap,
 } from 'lucide-react';
 import { useMihomo } from '../context/MihomoContext';
-import type { ProxyItem } from '../types/mihomo';
+import type { NavTab, ProxyItem, ProxyLayoutCols } from '../types/mihomo';
 import {
   extractRegionTag,
   getDelayLabel,
@@ -20,7 +21,6 @@ import {
   isProxyGroupType,
   isRealSubscriptionProvider,
 } from '../utils/format';
-import type { NavTab } from '../types/mihomo';
 
 type SortMode = 'default' | 'delay-asc' | 'name-asc';
 
@@ -39,20 +39,21 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
     switchProxy,
     testSingleProxyDelay,
     testGroupDelay,
-    updateProxyProvider,
     refreshAll,
   } = useMihomo();
 
   const [search, setSearch] = useState('');
   const [sortMode, setSortMode] = useState<SortMode>('default');
   const [onlyAlive, setOnlyAlive] = useState(false);
+  // 策略组默认全部折叠（仅在用户主动点开或点击“全部展开”后展开）
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+
+  const layoutCols: ProxyLayoutCols = settings.proxyLayoutCols === 2 ? 2 : 1;
 
   const proxyGroups = useMemo(() => {
     const list = Object.values(proxies).filter(
       (item) => isProxyGroupType(item.type) && !item.hidden && Array.isArray(item.all)
     );
-    // 将 GLOBAL 放最后，方便日常先看主力分流策略组
     return list.sort((a, b) => {
       if (a.name === 'GLOBAL') return 1;
       if (b.name === 'GLOBAL') return -1;
@@ -66,7 +67,10 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
   );
 
   const toggleCollapse = (name: string) => {
-    setCollapsed((prev) => ({ ...prev, [name]: !prev[name] }));
+    setCollapsed((prev) => {
+      const current = prev[name] ?? true;
+      return { ...prev, [name]: !current };
+    });
   };
 
   const setAllCollapsed = (value: boolean) => {
@@ -129,6 +133,28 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
             </select>
           </div>
 
+          {/* 单排 / 双排布局切换胶囊 */}
+          <div className="cols-toggle-group" role="group" aria-label="布局列数切换">
+            <button
+              type="button"
+              className={`cols-toggle-btn ${layoutCols === 1 ? 'active' : ''}`}
+              onClick={() => updateSettings({ proxyLayoutCols: 1 })}
+              title="单排显示策略组与节点"
+            >
+              <Rows2 size={13} />
+              <span>单排</span>
+            </button>
+            <button
+              type="button"
+              className={`cols-toggle-btn ${layoutCols === 2 ? 'active' : ''}`}
+              onClick={() => updateSettings({ proxyLayoutCols: 2 })}
+              title="双排显示策略组与节点"
+            >
+              <Columns2 size={13} />
+              <span>双排</span>
+            </button>
+          </div>
+
           <button
             type="button"
             className={`chip-btn ${onlyAlive ? 'active' : ''}`}
@@ -141,9 +167,9 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
             type="button"
             className={`chip-btn ${settings.compactProxyCards ? 'active' : ''}`}
             onClick={() => updateSettings({ compactProxyCards: !settings.compactProxyCards })}
-            title="切换紧凑/标准节点卡片"
+            title="切换紧凑/标准节点卡片密度"
           >
-            {settings.compactProxyCards ? <List size={14} /> : <LayoutGrid size={14} />}
+            <List size={14} />
             <span>{settings.compactProxyCards ? '紧凑' : '标准'}</span>
           </button>
 
@@ -159,7 +185,7 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
               className="chip-btn active"
               onClick={() => onNavigate('subscriptions')}
             >
-              <Sparkles size={13} /> 订阅管理 ({realSubsCount})
+              <Sparkles size={13} /> 订阅 ({realSubsCount})
             </button>
           )}
           <button type="button" className="icon-btn" onClick={refreshAll} title="刷新节点列表">
@@ -168,36 +194,55 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
         </div>
       </section>
 
-      {/* 策略组卡片列表 */}
-      <section className="proxy-groups-stack">
+      {/* 策略组卡片网格（支持单排 / 双排；默认折叠，展开的策略组自动横跨整行防止挤压） */}
+      <section className={`proxy-groups-grid cols-${layoutCols}`}>
         {proxyGroups.length === 0 ? (
-          <div className="empty-card glass-card">
+          <div className="empty-card glass-card span-all">
             <Sparkles size={28} />
             <h3>暂无可用代理策略组</h3>
             <p>请确认 Mihomo 后端已连接，或点击右上角切换回次元演示空间</p>
           </div>
         ) : (
-          proxyGroups.map((group, idx) => {
-            const isCollapsed = collapsed[group.name] ?? idx > 2;
+          proxyGroups.map((group) => {
+            // 默认全部折叠；若正在搜索节点，自动展开含匹配节点的组方便查看
             const members = getFilteredMembers(group);
+            const hasSearchQuery = search.trim().length > 0;
+            const isCollapsed = hasSearchQuery
+              ? members.length === 0
+              : collapsed[group.name] ?? true;
+
             const isTestingGroup = Boolean(testingGroups[group.name]);
             const canSelect = group.type === 'Selector';
             const nowDelay = getLatestDelay(proxies[group.now || '']?.history ?? group.history);
             const nowTier = getDelayTier(nowDelay);
+            const isTwoColCollapsed = layoutCols === 2 && isCollapsed;
 
             return (
-              <div key={group.name} className="proxy-group-card glass-card">
-                <div className="proxy-group-header" onClick={() => toggleCollapse(group.name)}>
+              <div
+                key={group.name}
+                className={`proxy-group-card glass-card ${isCollapsed ? 'is-collapsed' : 'is-expanded'}`}
+              >
+                <div
+                  className={`proxy-group-header ${isTwoColCollapsed ? 'compact-header' : ''}`}
+                  onClick={() => toggleCollapse(group.name)}
+                >
                   <div className="proxy-group-title-area">
                     <div className="proxy-group-title-row">
-                      <h3>{group.name}</h3>
+                      <h3 className="truncate" title={group.name}>
+                        {group.name}
+                      </h3>
                       <span className={`group-type-badge ${group.type.toLowerCase()}`}>
                         {group.type}
                       </span>
-                      <span className="mini-tag">{group.all?.length || 0} 节点</span>
+                      {!isTwoColCollapsed && (
+                        <span className="mini-tag">{group.all?.length || 0} 节点</span>
+                      )}
                     </div>
                     <div className="proxy-group-subtitle">
-                      当前出口：<strong>{group.now || '无'}</strong>
+                      <span className="truncate" title={group.now || '无'}>
+                        {isTwoColCollapsed ? '' : '当前：'}
+                        <strong>{group.now || '无'}</strong>
+                      </span>
                       <span className={`delay-badge ${nowTier} mono`}>{getDelayLabel(nowDelay)}</span>
                     </div>
                   </div>
@@ -205,27 +250,34 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
                   <div className="proxy-group-actions" onClick={(e) => e.stopPropagation()}>
                     <button
                       type="button"
-                      className={`btn-secondary small ${isTestingGroup ? 'loading' : ''}`}
+                      className={
+                        isTwoColCollapsed
+                          ? `icon-btn small ${isTestingGroup ? 'spinning' : ''}`
+                          : `btn-secondary small ${isTestingGroup ? 'loading' : ''}`
+                      }
                       onClick={() => testGroupDelay(group.name)}
                       disabled={isTestingGroup}
+                      title="测速本组全部节点"
                     >
-                      <Zap size={14} className={isTestingGroup ? 'spin-icon' : ''} />
-                      <span>{isTestingGroup ? '测速中...' : '全组测速'}</span>
+                      <Zap size={13} className={isTestingGroup ? 'spin-icon' : ''} />
+                      {!isTwoColCollapsed && (
+                        <span>{isTestingGroup ? '测速中...' : '全组测速'}</span>
+                      )}
                     </button>
                     <button
                       type="button"
-                      className="icon-btn"
+                      className="icon-btn small"
                       onClick={() => toggleCollapse(group.name)}
                       aria-label="展开或折叠"
                     >
-                      {isCollapsed ? <ChevronDown size={17} /> : <ChevronUp size={17} />}
+                      {isCollapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
                     </button>
                   </div>
                 </div>
 
                 {!isCollapsed && (
                   <div
-                    className={`proxy-nodes-grid ${
+                    className={`proxy-nodes-grid cols-${layoutCols} ${
                       settings.compactProxyCards ? 'compact' : ''
                     }`}
                   >

@@ -1,6 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CloudDownload,
   Copy,
   Cpu,
@@ -9,10 +11,11 @@ import {
   Link2,
   RefreshCw,
   Rocket,
+  Sparkles,
   Terminal,
 } from 'lucide-react';
 import { useMihomo } from '../context/MihomoContext';
-import type { CoreChannel, CoreSourceId } from '../types/mihomo';
+import type { CoreArchId, CoreChannel, CoreSourceId } from '../types/mihomo';
 
 interface CorePreset {
   id: Exclude<CoreSourceId, 'custom'>;
@@ -38,6 +41,33 @@ const CORE_PRESETS: CorePreset[] = [
     desc: '支持 eBPF 透明代理与 Smart 策略组 (baka 分支)',
   },
 ];
+
+type ConcreteArch = Exclude<CoreArchId, 'auto'>;
+
+const ARCH_OPTIONS: Array<{ id: CoreArchId; label: string }> = [
+  { id: 'auto', label: '✨ 自动识别本地架构' },
+  { id: 'android-arm64-v8', label: 'Android ARM64-v8 (手机主流)' },
+  { id: 'android-amd64', label: 'Android x86_64' },
+  { id: 'linux-arm64', label: 'Linux ARM64 (ARM 软路由/树莓派)' },
+  { id: 'linux-amd64', label: 'Linux AMD64 (x86 软路由/服务器)' },
+  { id: 'linux-armv7', label: 'Linux ARMv7' },
+  { id: 'windows-amd64', label: 'Windows AMD64 (64位)' },
+  { id: 'windows-arm64', label: 'Windows ARM64' },
+  { id: 'darwin-arm64', label: 'macOS Apple Silicon (ARM64)' },
+  { id: 'darwin-amd64', label: 'macOS Intel (AMD64)' },
+];
+
+const ARCH_LABELS: Record<ConcreteArch, string> = {
+  'android-arm64-v8': 'Android ARM64-v8',
+  'android-amd64': 'Android x86_64',
+  'linux-arm64': 'Linux ARM64',
+  'linux-amd64': 'Linux AMD64',
+  'linux-armv7': 'Linux ARMv7',
+  'windows-amd64': 'Windows AMD64',
+  'windows-arm64': 'Windows ARM64',
+  'darwin-arm64': 'macOS ARM64',
+  'darwin-amd64': 'macOS AMD64',
+};
 
 interface ReleaseAsset {
   name: string;
@@ -86,34 +116,197 @@ function applyMirrorPrefix(url: string, prefix: string): string {
   return `${cleanPrefix.endsWith('/') ? cleanPrefix : `${cleanPrefix}/`}${cleanUrl}`;
 }
 
-// 筛选出最常用的核心压缩包（过滤掉 .deb/.rpm/checksum 杂项方便用户选择）
-function pickCommonAssets(assets: ReleaseAsset[]): ReleaseAsset[] {
-  const interesting = assets.filter(
-    (a) =>
-      /\.(gz|zip)$/i.test(a.name) &&
-      !/compatible|debug|cgo|go120/i.test(a.name) &&
-      /(android-arm64|linux-arm64|linux-amd64|linux-armv7|windows-amd64|darwin-arm64)/i.test(a.name)
+// 综合内核连接进程路径、内核版本特征及客户端 UA/UA-CH 推断本地核心 OS 与 CPU 架构
+function inferArchSync(
+  uaArchHint: string,
+  uaPlatformHint: string,
+  processPaths: string[],
+  versionStr: string
+): { arch: ConcreteArch; reason: string } {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const allPaths = processPaths.join(' ');
+  const isArmUa = /arm64|aarch64|arm/i.test(`${uaArchHint} ${ua}`);
+
+  // 1. 优先依据 Mihomo 实时连接中上报的本机进程路径判断核心真实运行系统
+  if (/\.exe\b|[A-Za-z]:\\/.test(allPaths)) {
+    return {
+      arch: isArmUa ? 'windows-arm64' : 'windows-amd64',
+      reason: '根据连接进程路径识别为 Windows 核心',
+    };
+  }
+  if (/\/data\/|\/system\/|\bcom\.[a-z0-9_]+\./i.test(allPaths)) {
+    return {
+      arch: /x86_64|amd64/i.test(uaArchHint) ? 'android-amd64' : 'android-arm64-v8',
+      reason: '根据进程特征识别为 Android 核心',
+    };
+  }
+  if (/\/Applications\/|\/Users\//.test(allPaths)) {
+    return {
+      arch: isArmUa ? 'darwin-arm64' : 'darwin-amd64',
+      reason: '根据进程路径识别为 macOS 核心',
+    };
+  }
+
+  // 2. 结合当前客户端平台（手机本机访问 127.0.0.1 或局域网同架构设备）
+  const platformStr = `${uaPlatformHint} ${ua}`;
+  if (/android/i.test(platformStr)) {
+    return {
+      arch: /x86_64|amd64/i.test(uaArchHint) ? 'android-amd64' : 'android-arm64-v8',
+      reason: '根据当前 Android 设备自动识别',
+    };
+  }
+  if (/windows|win32|win64/i.test(platformStr)) {
+    return {
+      arch: /arm/i.test(uaArchHint) ? 'windows-arm64' : 'windows-amd64',
+      reason: '根据当前 Windows 设备自动识别',
+    };
+  }
+  if (/macintosh|mac os|darwin/i.test(platformStr)) {
+    return {
+      arch: /x86/i.test(uaArchHint) ? 'darwin-amd64' : 'darwin-arm64',
+      reason: '根据当前 macOS 设备自动识别',
+    };
+  }
+  if (/baka|ebpf/i.test(versionStr)) {
+    return {
+      arch: 'android-arm64-v8',
+      reason: '根据 liuran001 核心特征推断',
+    };
+  }
+  return {
+    arch: isArmUa ? 'linux-arm64' : 'linux-amd64',
+    reason: '根据 Linux 环境自动识别',
+  };
+}
+
+// 为所有候选压缩包按目标架构打分，精准匹配最适合当前核心的升级包
+function scoreAssetForArch(assetName: string, arch: ConcreteArch): number {
+  const n = assetName.toLowerCase();
+  if (!/\.(gz|zip)$/.test(n)) return -1;
+  if (/(sha256|checksum|deb|rpm|pkg|compatible|debug|go120|cgo)/.test(n)) return 0;
+
+  let score = 0;
+  switch (arch) {
+    case 'android-arm64-v8':
+      if (n.includes('android-arm64-v8')) score = 100;
+      else if (n.includes('android-arm64')) score = 85;
+      break;
+    case 'android-amd64':
+      if (n.includes('android-amd64')) score = 100;
+      break;
+    case 'linux-arm64':
+      if (n.includes('linux-arm64')) score = 100;
+      break;
+    case 'linux-amd64':
+      if (n.includes('linux-amd64-v2')) score = 100;
+      else if (n.includes('linux-amd64-v1')) score = 96;
+      else if (/linux-amd64-v\d/.test(n)) score = 92;
+      else if (n.includes('linux-amd64')) score = 88;
+      break;
+    case 'linux-armv7':
+      if (n.includes('linux-armv7')) score = 100;
+      break;
+    case 'windows-amd64':
+      if (n.includes('windows-amd64-v2')) score = 100;
+      else if (n.includes('windows-amd64-v1')) score = 96;
+      else if (n.includes('windows-amd64')) score = 92;
+      if (score > 0 && n.endsWith('.zip')) score += 4;
+      break;
+    case 'windows-arm64':
+      if (n.includes('windows-arm64')) score = 100;
+      if (score > 0 && n.endsWith('.zip')) score += 4;
+      break;
+    case 'darwin-arm64':
+      if (n.includes('darwin-arm64')) score = 100;
+      break;
+    case 'darwin-amd64':
+      if (n.includes('darwin-amd64-v2')) score = 100;
+      else if (n.includes('darwin-amd64')) score = 94;
+      break;
+  }
+  return score;
+}
+
+function findBestAsset(assets: ReleaseAsset[], arch: ConcreteArch): ReleaseAsset | null {
+  let best: ReleaseAsset | null = null;
+  let bestScore = 0;
+  for (const a of assets) {
+    const s = scoreAssetForArch(a.name, arch);
+    if (s > bestScore) {
+      bestScore = s;
+      best = a;
+    }
+  }
+  return best;
+}
+
+function extractReadableArchTag(name: string): string {
+  const m = name.match(
+    /(android|linux|windows|darwin)-(arm64-v8|arm64|amd64-v\d|amd64|armv\d|386|mips[^\-.]*)/i
   );
-  return (interesting.length > 0 ? interesting : assets.filter((a) => /\.(gz|zip)$/i.test(a.name))).slice(
-    0,
-    8
-  );
+  return m ? `${m[1]}-${m[2]}` : '通用包';
 }
 
 export const CoreUpdateCard: React.FC = () => {
-  const { version, settings, updateSettings, upgradeCore, notify, speakMascot } = useMihomo();
+  const { version, connections, settings, updateSettings, upgradeCore, notify, speakMascot } =
+    useMihomo();
 
   const [checking, setChecking] = useState(false);
   const [upgrading, setUpgrading] = useState(false);
   const [forceUpgrade, setForceUpgrade] = useState(false);
   const [checkResult, setCheckResult] = useState<CoreReleaseCheck | null>(null);
+  const [selectedAsset, setSelectedAsset] = useState<ReleaseAsset | null>(null);
+  const [showAllAssets, setShowAllAssets] = useState(false);
+  const [uaHints, setUaHints] = useState<{ arch: string; platform: string }>({
+    arch: '',
+    platform: '',
+  });
+
+  // 异步读取 Chrome/Android WebView 高熵架构提示（更精准区分 arm64 / x86）
+  useEffect(() => {
+    const nav = navigator as Navigator & {
+      userAgentData?: {
+        platform?: string;
+        getHighEntropyValues?: (hints: string[]) => Promise<{
+          architecture?: string;
+          platform?: string;
+        }>;
+      };
+    };
+    if (nav.userAgentData?.getHighEntropyValues) {
+      nav.userAgentData
+        .getHighEntropyValues(['architecture', 'platform'])
+        .then((v) => {
+          setUaHints({
+            arch: v.architecture || '',
+            platform: v.platform || nav.userAgentData?.platform || '',
+          });
+        })
+        .catch(() => {
+          // ignore
+        });
+    }
+  }, []);
 
   const currentCoreVer = version?.version || '未知';
   const isLiuranDetected = /baka|smart|ebpf/i.test(currentCoreVer);
   const isAlphaDetected = /alpha/i.test(currentCoreVer);
 
+  const processPaths = useMemo(
+    () => connections.slice(0, 15).map((c) => c.metadata.processPath || '').filter(Boolean),
+    [connections]
+  );
+
+  const detectedArchInfo = useMemo(
+    () => inferArchSync(uaHints.arch, uaHints.platform, processPaths, currentCoreVer),
+    [uaHints.arch, uaHints.platform, processPaths, currentCoreVer]
+  );
+
   const activeSource: CoreSourceId = settings.coreSource || 'official';
   const activeChannel: CoreChannel = settings.coreChannel || 'release';
+  const configuredArch: CoreArchId = settings.coreArch || 'auto';
+  const effectiveArch: ConcreteArch =
+    configuredArch === 'auto' ? detectedArchInfo.arch : configuredArch;
 
   const targetRepo = useMemo(() => {
     if (activeSource === 'official') return 'MetaCubeX/mihomo';
@@ -122,10 +315,21 @@ export const CoreUpdateCard: React.FC = () => {
     return raw.replace(/^https?:\/\/github\.com\//i, '').replace(/\/+$/, '');
   }, [activeSource, settings.customCoreRepo]);
 
-  const effectiveCustomUrl = applyMirrorPrefix(
-    settings.customCoreDownloadUrl || '',
-    settings.githubMirrorPrefix || ''
-  );
+  // 架构切换时，若已有检测结果则立即重新自动匹配最适合的核心包
+  useEffect(() => {
+    if (!checkResult || checkResult.assets.length === 0) return;
+    const matched = findBestAsset(checkResult.assets, effectiveArch);
+    if (matched) {
+      setSelectedAsset(matched);
+      updateSettings({ customCoreDownloadUrl: matched.browser_download_url });
+    }
+  }, [effectiveArch, checkResult, updateSettings]);
+
+  const rawSelectedUrl =
+    (activeSource === 'custom' ? settings.customCoreDownloadUrl : selectedAsset?.browser_download_url) ||
+    settings.customCoreDownloadUrl ||
+    '';
+  const effectiveDownloadUrl = applyMirrorPrefix(rawSelectedUrl, settings.githubMirrorPrefix || '');
 
   const handleCheckCoreVersion = async () => {
     if (!targetRepo || !targetRepo.includes('/')) {
@@ -134,18 +338,28 @@ export const CoreUpdateCard: React.FC = () => {
     }
 
     setChecking(true);
+    setShowAllAssets(false);
     try {
       const endpoint =
         activeChannel === 'alpha'
           ? `https://api.github.com/repos/${targetRepo}/releases/tags/Prerelease-Alpha`
           : `https://api.github.com/repos/${targetRepo}/releases/latest`;
 
-      let res = await fetch(endpoint, {
+      const res = await fetch(endpoint, {
         headers: { Accept: 'application/vnd.github+json' },
       });
 
-      // 若该仓库没有 Prerelease-Alpha 标签，自动回退读取最新列表第一个 Release
-      if (!res.ok && activeChannel === 'alpha') {
+      let releaseData: {
+        tag_name?: string;
+        name?: string;
+        published_at?: string;
+        html_url?: string;
+        assets?: ReleaseAsset[];
+      } | null = null;
+
+      if (res.ok) {
+        releaseData = await res.json();
+      } else if (activeChannel === 'alpha') {
         const listRes = await fetch(
           `https://api.github.com/repos/${targetRepo}/releases?per_page=5`,
           { headers: { Accept: 'application/vnd.github+json' } }
@@ -158,64 +372,67 @@ export const CoreUpdateCard: React.FC = () => {
             html_url?: string;
             assets?: ReleaseAsset[];
           }>;
-          const alphaItem = list.find((r) => /alpha|pre/i.test(r.tag_name || '')) || list[0];
-          if (alphaItem) {
-            const latestTag = alphaItem.tag_name || alphaItem.name || 'latest';
-            const hasUpdate =
-              normalizeVersionToken(currentCoreVer) !== normalizeVersionToken(latestTag);
-            setCheckResult({
-              repo: targetRepo,
-              tag: latestTag,
-              name: alphaItem.name || latestTag,
-              publishedAt: alphaItem.published_at || '',
-              htmlUrl: alphaItem.html_url || `https://github.com/${targetRepo}/releases`,
-              assets: pickCommonAssets(alphaItem.assets || []),
-              hasUpdate,
-            });
-            notify(`已获取 ${targetRepo} 最新版本：${latestTag}`, 'success');
-            return;
-          }
+          releaseData = list.find((r) => /alpha|pre/i.test(r.tag_name || '')) || list[0] || null;
         }
       }
 
-      if (!res.ok) {
+      if (!releaseData) {
         throw new Error(`GitHub API HTTP ${res.status}`);
       }
 
-      const data = (await res.json()) as {
-        tag_name?: string;
-        name?: string;
-        published_at?: string;
-        html_url?: string;
-        assets?: ReleaseAsset[];
-      };
-
-      let latestTag = data.tag_name || 'latest';
-      // Alpha 标签下的真实版本常在 name 或 version.txt 中（如 Prerelease-Alpha）
-      if (latestTag === 'Prerelease-Alpha' && data.name && data.name !== latestTag) {
-        latestTag = data.name;
+      let latestTag = releaseData.tag_name || 'latest';
+      if (latestTag === 'Prerelease-Alpha' && releaseData.name && releaseData.name !== latestTag) {
+        latestTag = releaseData.name;
       }
+
+      const downloadableAssets = (releaseData.assets || []).filter(
+        (a) => /\.(gz|zip)$/i.test(a.name) && !/(sha256|checksum|debug)/i.test(a.name)
+      );
 
       const curNorm = normalizeVersionToken(currentCoreVer);
       const latNorm = normalizeVersionToken(latestTag);
-      const hasUpdate = Boolean(latNorm && curNorm && !curNorm.includes(latNorm) && curNorm !== latNorm);
+      const hasUpdate = Boolean(
+        latNorm && curNorm && !curNorm.includes(latNorm) && curNorm !== latNorm
+      );
+
+      const bestAsset = findBestAsset(downloadableAssets, effectiveArch);
 
       setCheckResult({
         repo: targetRepo,
         tag: latestTag,
-        name: data.name || latestTag,
-        publishedAt: data.published_at || '',
-        htmlUrl: data.html_url || `https://github.com/${targetRepo}/releases`,
-        assets: pickCommonAssets(data.assets || []),
+        name: releaseData.name || latestTag,
+        publishedAt: releaseData.published_at || '',
+        htmlUrl: releaseData.html_url || `https://github.com/${targetRepo}/releases`,
+        assets: downloadableAssets,
         hasUpdate,
       });
 
-      if (hasUpdate) {
-        notify(`检测到 ${targetRepo} 新版本：${latestTag}`, 'info');
-        speakMascot(`发现 ${targetRepo} 核心新版本 ${latestTag} 啦，随时可以升级哦~ ⚡`, 'excited');
+      if (bestAsset) {
+        setSelectedAsset(bestAsset);
+        updateSettings({ customCoreDownloadUrl: bestAsset.browser_download_url });
       } else {
-        notify(`当前核心与 ${targetRepo} (${latestTag}) 一致 ✨`, 'success');
-        speakMascot(`检测完毕，当前核心版本 ${currentCoreVer} 已经是最新状态啦！🌸`, 'happy');
+        setSelectedAsset(null);
+      }
+
+      if (hasUpdate) {
+        notify(
+          bestAsset
+            ? `发现新版本 ${latestTag}，已自动匹配 ${ARCH_LABELS[effectiveArch]} 核心包`
+            : `检测到 ${targetRepo} 新版本：${latestTag}`,
+          'info'
+        );
+        speakMascot(
+          `发现新核心 ${latestTag}，已按本地 ${ARCH_LABELS[effectiveArch]} 架构自动选好升级包啦~ ⚡`,
+          'excited'
+        );
+      } else {
+        notify(
+          bestAsset
+            ? `当前已是最新 (${latestTag})，已自动锁定本机 ${ARCH_LABELS[effectiveArch]} 包`
+            : `当前核心与 ${targetRepo} (${latestTag}) 一致 ✨`,
+          'success'
+        );
+        speakMascot(`检测完成！已根据本机架构选好对应核心包啦~ 🌸`, 'happy');
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : '无法连接 GitHub API';
@@ -241,31 +458,29 @@ export const CoreUpdateCard: React.FC = () => {
       await upgradeCore({
         channel: activeChannel,
         force: forceUpgrade,
-        customUrl: activeSource === 'custom' ? effectiveCustomUrl : undefined,
+        customUrl: effectiveDownloadUrl || undefined,
       });
     } finally {
       setUpgrading(false);
     }
   };
 
-  const handleSelectAssetUrl = (asset: ReleaseAsset) => {
-    updateSettings({
-      coreSource: 'custom',
-      customCoreDownloadUrl: asset.browser_download_url,
-    });
-    notify(`已将 ${asset.name} 填入自定义核心下载链接`, 'success');
+  const handlePickAsset = (asset: ReleaseAsset) => {
+    setSelectedAsset(asset);
+    updateSettings({ customCoreDownloadUrl: asset.browser_download_url });
+    notify(`已选中升级包：${asset.name}`, 'success');
   };
 
   const handleCopyReplaceScript = async () => {
-    const url = effectiveCustomUrl;
+    const url = effectiveDownloadUrl;
     if (!url) {
-      notify('请先填写自定义核心下载链接，或点击上方检测结果中的架构包自动填入', 'warning');
+      notify('请先点击「检测核心版本」自动匹配架构包，或手动填入下载链接', 'warning');
       return;
     }
     const isZip = /\.zip(\?|$)/i.test(url);
     const cmd = isZip
-      ? `# 下载并解压自定义 Mihomo 核心 (.zip)\ncurl -fL "${url}" -o /tmp/mihomo-new.zip && unzip -o /tmp/mihomo-new.zip -d /tmp/mihomo-unpack && ls -lh /tmp/mihomo-unpack`
-      : `# 下载并解压自定义 Mihomo 核心 (.gz，适用于 Linux / OpenWrt / Termux)\ncurl -fL "${url}" -o /tmp/mihomo-new.gz && gzip -dc /tmp/mihomo-new.gz > /tmp/mihomo-new && chmod +x /tmp/mihomo-new && /tmp/mihomo-new -v`;
+      ? `# 下载并解压 Mihomo 核心 (${ARCH_LABELS[effectiveArch]})\ncurl -fL "${url}" -o /tmp/mihomo-new.zip && unzip -o /tmp/mihomo-new.zip -d /tmp/mihomo-unpack && ls -lh /tmp/mihomo-unpack`
+      : `# 下载并解压 Mihomo 核心 (${ARCH_LABELS[effectiveArch]})\ncurl -fL "${url}" -o /tmp/mihomo-new.gz && gzip -dc /tmp/mihomo-new.gz > /tmp/mihomo-new && chmod +x /tmp/mihomo-new && /tmp/mihomo-new -v`;
     try {
       await navigator.clipboard.writeText(cmd);
       notify('已复制核心下载解压脚本到剪贴板', 'success');
@@ -281,22 +496,31 @@ export const CoreUpdateCard: React.FC = () => {
           <Cpu size={18} className="accent-pink-icon" />
           <div>
             <h2>Mihomo 核心版本检测与更新 ⚡</h2>
-            <p>内置官方核心、liuran001 核心，并支持自定义下载链接更新</p>
+            <p>内置官方核心、liuran001 核心，自动匹配本机架构或自定义下载链接</p>
           </div>
         </div>
         <span className="pill-badge pink mono">{currentCoreVer}</span>
       </div>
 
-      {/* 当前运行内核识别信息 */}
+      {/* 当前运行内核与架构识别状态 */}
       <div className="panel-update-meta">
         <div className="update-meta-row">
           <span>当前运行内核</span>
           <div className="update-status-inline">
             <strong className="mono">{currentCoreVer}</strong>
             <span className="mini-tag">
-              {isLiuranDetected ? '🌸 liuran001 分支' : '🏛️ 官方 MetaCubeX'}
+              {isLiuranDetected ? '🌸 liuran001' : '🏛️ MetaCubeX'}
             </span>
             {isAlphaDetected && <span className="mini-tag">Alpha</span>}
+          </div>
+        </div>
+        <div className="update-meta-row">
+          <span>本地目标架构</span>
+          <div className="update-status-inline">
+            <strong className="mono">{ARCH_LABELS[effectiveArch]}</strong>
+            <span className="mini-tag">
+              {configuredArch === 'auto' ? '自动识别' : '手动锁定'}
+            </span>
           </div>
         </div>
       </div>
@@ -325,7 +549,7 @@ export const CoreUpdateCard: React.FC = () => {
           onClick={() => updateSettings({ coreSource: 'custom' })}
         >
           <div className="core-source-head">
-            <strong>自定义核心源 / 下载链接</strong>
+            <strong>自定义源 / 链接</strong>
             <span className="mini-tag mono">Custom</span>
           </div>
           <div className="core-source-repo mono">
@@ -335,8 +559,30 @@ export const CoreUpdateCard: React.FC = () => {
         </button>
       </div>
 
-      {/* 更新渠道与强制选项 */}
+      {/* 本机架构、频道与强制覆盖设置 */}
       <div className="setting-list">
+        <div className="setting-row">
+          <div>
+            <div className="setting-title">本机核心架构</div>
+            <div className="setting-desc">
+              {configuredArch === 'auto'
+                ? `${detectedArchInfo.reason}（跨设备控制路由器时可手动指定）`
+                : `已手动锁定为 ${ARCH_LABELS[effectiveArch]}`}
+            </div>
+          </div>
+          <select
+            className="anime-select"
+            value={configuredArch}
+            onChange={(e) => updateSettings({ coreArch: e.target.value as CoreArchId })}
+          >
+            {ARCH_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <div className="setting-row">
           <div>
             <div className="setting-title">更新频道 (Channel)</div>
@@ -372,23 +618,23 @@ export const CoreUpdateCard: React.FC = () => {
         {activeSource === 'custom' && (
           <div className="custom-core-box">
             <div className="form-field">
-              <label>自定义核心下载直链（.gz / .zip，用于自定义更新或直下）</label>
+              <label>自定义核心下载直链（.gz / .zip）</label>
               <input
                 type="text"
                 value={settings.customCoreDownloadUrl || ''}
                 onChange={(e) => updateSettings({ customCoreDownloadUrl: e.target.value })}
-                placeholder="https://github.com/liuran001/mihomo/releases/download/.../mihomo-android-arm64-v8.gz"
+                placeholder="https://github.com/.../mihomo-android-arm64-v8.gz"
               />
             </div>
 
             <div className="form-row">
               <div className="form-field">
-                <label>自定义版本检测仓库（可选，owner/repo）</label>
+                <label>自定义检测仓库（可选，owner/repo）</label>
                 <input
                   type="text"
                   value={settings.customCoreRepo || ''}
                   onChange={(e) => updateSettings({ customCoreRepo: e.target.value })}
-                  placeholder="例如：liuran001/mihomo 或 MetaCubeX/mihomo"
+                  placeholder="例如：liuran001/mihomo"
                 />
               </div>
               <div className="form-field">
@@ -405,15 +651,14 @@ export const CoreUpdateCard: React.FC = () => {
             <div className="core-tip-note">
               <Link2 size={13} />
               <span>
-                点击「热更新核心」时会把自定义链接通过 <code>POST /upgrade?url=...</code>{' '}
-                透传给内核；若当前标准内核源码固定了内置源地址，可直接点击下方「下载核心包」或「复制替换命令」快速换核。
+                热更新时会附带 <code>POST /upgrade?url=...</code>；若标准内核固定了内置源地址，可直接点击下方「下载核心包」或「复制替换命令」快速换核。
               </span>
             </div>
           </div>
         )}
       </div>
 
-      {/* 版本检测结果展示 */}
+      {/* 版本检测结果与自动匹配的架构包 */}
       {checkResult && (
         <div className="panel-update-meta">
           {checkResult.error ? (
@@ -423,9 +668,7 @@ export const CoreUpdateCard: React.FC = () => {
           ) : (
             <>
               <div className="update-meta-row">
-                <span>
-                  远程最新 ({checkResult.repo})
-                </span>
+                <span>远程最新 ({checkResult.repo})</span>
                 <div className="update-status-inline">
                   <strong className="mono">{checkResult.tag}</strong>
                   {checkResult.hasUpdate ? (
@@ -452,25 +695,65 @@ export const CoreUpdateCard: React.FC = () => {
                 </div>
               </div>
 
+              {/* 自动匹配的推荐架构包高亮卡（严格限制宽度防移动端溢出） */}
+              {selectedAsset && (
+                <div className="matched-asset-card">
+                  <div className="matched-asset-head">
+                    <span className="pill-badge cyan">
+                      <Sparkles size={11} /> 已自动选定本机架构 ({ARCH_LABELS[effectiveArch]})
+                    </span>
+                    <span className="mini-tag mono">
+                      {(selectedAsset.size / 1024 / 1024).toFixed(1)} MB
+                    </span>
+                  </div>
+                  <div className="matched-asset-name mono" title={selectedAsset.name}>
+                    {selectedAsset.name}
+                  </div>
+                </div>
+              )}
+
+              {/* 其他全部架构包默认折叠，展开后也严格限宽绝不撑破屏幕 */}
               {checkResult.assets.length > 0 && (
                 <div className="core-assets-wrap">
-                  <div className="core-assets-label">
-                    点击对应架构包，一键填入自定义下载链接：
-                  </div>
-                  <div className="core-assets-list">
-                    {checkResult.assets.map((asset) => (
-                      <button
-                        key={asset.name}
-                        type="button"
-                        className="chip-btn mini mono"
-                        onClick={() => handleSelectAssetUrl(asset)}
-                        title={`大小 ${(asset.size / 1024 / 1024).toFixed(1)} MB · 点击填入自定义更新链接`}
-                      >
-                        <Download size={11} />
-                        <span>{asset.name}</span>
-                      </button>
-                    ))}
-                  </div>
+                  <button
+                    type="button"
+                    className="assets-toggle-btn"
+                    onClick={() => setShowAllAssets((v) => !v)}
+                  >
+                    <span>
+                      {showAllAssets
+                        ? '收起全部架构包列表'
+                        : `切换其他架构安装包（共 ${checkResult.assets.length} 个）`}
+                    </span>
+                    {showAllAssets ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  </button>
+
+                  {showAllAssets && (
+                    <div className="core-assets-list">
+                      {checkResult.assets.map((asset) => {
+                        const isPicked = selectedAsset?.name === asset.name;
+                        return (
+                          <button
+                            key={asset.name}
+                            type="button"
+                            className={`core-asset-item ${isPicked ? 'active' : ''}`}
+                            onClick={() => handlePickAsset(asset)}
+                            title={asset.name}
+                          >
+                            <div className="core-asset-top">
+                              <span className="core-asset-arch mono">
+                                <Download size={12} /> {extractReadableArchTag(asset.name)}
+                              </span>
+                              <span className="mini-tag mono">
+                                {(asset.size / 1024 / 1024).toFixed(1)} MB
+                              </span>
+                            </div>
+                            <div className="core-asset-filename mono">{asset.name}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
             </>
@@ -487,13 +770,7 @@ export const CoreUpdateCard: React.FC = () => {
           disabled={upgrading}
         >
           <Rocket size={15} className={upgrading ? 'spin-icon' : ''} />
-          <span>
-            {upgrading
-              ? '正在升级核心...'
-              : activeSource === 'custom' && effectiveCustomUrl
-              ? '按自定义链接热更新核心'
-              : '一键热更新核心'}
-          </span>
+          <span>{upgrading ? '正在升级核心...' : '一键热更新核心'}</span>
         </button>
 
         <button
@@ -506,24 +783,39 @@ export const CoreUpdateCard: React.FC = () => {
           <span>{checking ? '检测中...' : '检测核心版本'}</span>
         </button>
 
-        {activeSource === 'custom' && effectiveCustomUrl && (
+        {effectiveDownloadUrl && (
           <>
             <a
-              href={effectiveCustomUrl}
+              href={effectiveDownloadUrl}
               target="_blank"
               rel="noreferrer"
               className="btn-secondary"
               style={{ textDecoration: 'none' }}
             >
-              <CloudDownload size={14} /> 下载核心包
+              <CloudDownload size={14} /> 下载选中包
             </a>
             <button type="button" className="btn-secondary" onClick={handleCopyReplaceScript}>
               <Terminal size={14} /> 复制替换命令
             </button>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(effectiveDownloadUrl);
+                  notify('已复制选中核心下载链接', 'success');
+                } catch {
+                  notify('复制失败', 'warning');
+                }
+              }}
+              title="复制下载链接"
+            >
+              <Copy size={14} />
+            </button>
           </>
         )}
 
-        {activeSource !== 'custom' && targetRepo && (
+        {targetRepo && (
           <a
             href={`https://github.com/${targetRepo}/releases`}
             target="_blank"
@@ -533,24 +825,6 @@ export const CoreUpdateCard: React.FC = () => {
           >
             <ExternalLink size={14} /> Releases
           </a>
-        )}
-
-        {activeSource === 'custom' && effectiveCustomUrl && (
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(effectiveCustomUrl);
-                notify('已复制核心下载链接', 'success');
-              } catch {
-                notify('复制失败', 'warning');
-              }
-            }}
-            title="复制下载链接"
-          >
-            <Copy size={14} />
-          </button>
         )}
       </div>
     </section>

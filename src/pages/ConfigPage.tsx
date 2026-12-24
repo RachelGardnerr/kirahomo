@@ -28,6 +28,7 @@ const FONT_PRESETS: Array<{ id: FontPreset; label: string; sample: string }> = [
   { id: 'maru', label: '🍬 日系萌圆 (软萌圆润字体)', sample: '星穹观测站 28ms' },
   { id: 'misans', label: '💎 现代柔润 (MiSans 科技清爽)', sample: '星穹观测站 28ms' },
   { id: 'xiaowei', label: '🏮 典雅和风 (站酷小薇柔雅)', sample: '星穹观测站 28ms' },
+  { id: 'custom', label: '✨ 自定义字体 (本地上传 / 链接 / 系统字体)', sample: '星穹观测站 28ms' },
 ];
 
 const THEME_PRESETS: Array<{
@@ -119,6 +120,7 @@ export const ConfigPage: React.FC = () => {
 
   const wallpaperInputRef = useRef<HTMLInputElement | null>(null);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const fontInputRef = useRef<HTMLInputElement | null>(null);
 
   const [checkingPanel, setCheckingPanel] = useState(false);
   const [upgradingPanel, setUpgradingPanel] = useState(false);
@@ -230,6 +232,31 @@ export const ConfigPage: React.FC = () => {
     } catch {
       notify('复制失败，请手动复制配置链接', 'warning');
     }
+  };
+
+  const handleFontUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 3.8 * 1024 * 1024) {
+      notify('字体文件超过 3.8MB（超出浏览器本地存储上限），建议使用 woff2 子集或在线 CSS 链接', 'warning');
+      e.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        const baseName = file.name.replace(/\.(woff2?|ttf|otf)$/i, '');
+        updateSettings({
+          fontPreset: 'custom',
+          customFontDataUrl: reader.result,
+          customFontName: settings.customFontName || baseName,
+        });
+        notify(`已加载本地自定义字体：${file.name}`, 'success');
+        speakMascot('哇~ 你的专属自定义字体换上去太好看啦！✨', 'excited');
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
   };
 
   const handleImageUpload = (
@@ -754,6 +781,71 @@ export const ConfigPage: React.FC = () => {
                   ))}
                 </select>
               </div>
+
+              {settings.fontPreset === 'custom' && (
+                <div className="custom-core-box">
+                  <div className="form-field">
+                    <label>字体名称 (font-family，填系统已装字体名或 CSS 声明字体名)</label>
+                    <input
+                      type="text"
+                      value={settings.customFontName || ''}
+                      onChange={(e) => updateSettings({ customFontName: e.target.value })}
+                      placeholder="例如：HarmonyOS Sans SC / PingFang SC / ChillRound"
+                    />
+                  </div>
+
+                  <div className="form-field">
+                    <label>在线字体 CSS 或字体直链（可选，支持 .css / .woff2 / .ttf）</label>
+                    <input
+                      type="text"
+                      value={settings.customFontCssUrl || ''}
+                      onChange={(e) => updateSettings({ customFontCssUrl: e.target.value })}
+                      placeholder="https://cdn.jsdelivr.net/npm/.../result.css 或 .woff2 直链"
+                    />
+                  </div>
+
+                  <input
+                    ref={fontInputRef}
+                    type="file"
+                    accept=".woff2,.woff,.ttf,.otf"
+                    style={{ display: 'none' }}
+                    onChange={handleFontUpload}
+                  />
+
+                  <div className="custom-media-actions">
+                    <button
+                      type="button"
+                      className="btn-secondary small"
+                      onClick={() => fontInputRef.current?.click()}
+                    >
+                      <Upload size={13} /> 上传本地字体 (.woff2 / .ttf)
+                    </button>
+                    {(settings.customFontDataUrl ||
+                      settings.customFontCssUrl ||
+                      settings.customFontName) && (
+                      <button
+                        type="button"
+                        className="icon-btn danger-ghost small"
+                        onClick={() =>
+                          updateSettings({
+                            customFontName: '',
+                            customFontCssUrl: '',
+                            customFontDataUrl: '',
+                          })
+                        }
+                        title="清空自定义字体配置"
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="font-preview-bar">
+                    <span>字体实时预览：</span>
+                    <strong>星穹观测站 · KiraHomo 28.4 ms ✨</strong>
+                  </div>
+                </div>
+              )}
 
               <div className="form-field">
                 <label>毛玻璃卡片不透明度：{Math.round(settings.glassOpacity * 100)}%</label>

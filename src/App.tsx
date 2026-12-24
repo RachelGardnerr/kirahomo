@@ -131,6 +131,60 @@ const PanelShell: React.FC = () => {
     [activeTab]
   );
 
+  // 动态加载用户自定义字体（支持本地上传的 woff2/ttf/otf、字体文件直链或 WebFont CSS 样式表）
+  useEffect(() => {
+    const linkId = 'kirahomo-custom-font-css';
+    const existingLink = document.getElementById(linkId);
+    if (existingLink) existingLink.remove();
+
+    if (settings.fontPreset !== 'custom') return;
+
+    const url = (settings.customFontCssUrl || '').trim();
+    const dataUrl = (settings.customFontDataUrl || '').trim();
+    const isDirectFontUrl = /\.(woff2?|ttf|otf)(\?.*)?$/i.test(url);
+
+    // 1. 若填写了 WebFont CSS 样式表 URL（如 Google Fonts / 中文网字计划 result.css）
+    if (url && !isDirectFontUrl) {
+      const link = document.createElement('link');
+      link.id = linkId;
+      link.rel = 'stylesheet';
+      link.href = url;
+      document.head.appendChild(link);
+    }
+
+    // 2. 若上传了本地字体或填写了 .woff2/.ttf/.otf 字体文件直链，通过 FontFace 动态注册
+    const fontBinarySource = dataUrl || (isDirectFontUrl ? url : '');
+    let loadedFace: FontFace | null = null;
+    if (fontBinarySource && typeof FontFace !== 'undefined') {
+      try {
+        const face = new FontFace('KiraCustomFont', `url("${fontBinarySource}")`);
+        face
+          .load()
+          .then((f) => {
+            loadedFace = f;
+            document.fonts.add(f);
+          })
+          .catch(() => {
+            // 忽略无效字体链接错误
+          });
+      } catch {
+        // ignore
+      }
+    }
+
+    return () => {
+      const linkEl = document.getElementById(linkId);
+      if (linkEl) linkEl.remove();
+      if (loadedFace) {
+        try {
+          document.fonts.delete(loadedFace);
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, [settings.fontPreset, settings.customFontCssUrl, settings.customFontDataUrl]);
+
   // 切换页面时让手机端底部导航自动将当前激活按钮平滑滚动至居中
   useEffect(() => {
     const btn = mobileNavRefs.current[activeTab];
@@ -241,9 +295,27 @@ const PanelShell: React.FC = () => {
 
   const currentNavMeta = NAV_ITEMS.find((n) => n.id === activeTab) || NAV_ITEMS[0];
 
+  const customFontStack = (() => {
+    if (settings.fontPreset !== 'custom') return undefined;
+    const parts: string[] = [];
+    if (
+      settings.customFontDataUrl ||
+      /\.(woff2?|ttf|otf)(\?.*)?$/i.test((settings.customFontCssUrl || '').trim())
+    ) {
+      parts.push('"KiraCustomFont"');
+    }
+    if (settings.customFontName?.trim()) {
+      const safeName = settings.customFontName.trim().replace(/"/g, '');
+      parts.push(`"${safeName}"`);
+    }
+    parts.push('"Quicksand"', '"LXGW WenKai Screen"', 'sans-serif');
+    return parts.join(', ');
+  })();
+
   const shellStyle = {
     '--glass-alpha': String(settings.glassOpacity),
     '--glass-blur': `${settings.backgroundBlur}px`,
+    ...(customFontStack ? { '--font-sans': customFontStack } : {}),
   } as React.CSSProperties;
 
   return (

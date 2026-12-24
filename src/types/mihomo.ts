@@ -14,9 +14,21 @@ export type ThemeId =
 
 export type MascotMode = 'live2d' | 'portrait';
 export type VoiceLang = 'zh' | 'ja';
-export type FontPreset = 'wenkai' | 'maru' | 'misans' | 'xiaowei';
+export type FontPreset = 'wenkai' | 'maru' | 'misans' | 'xiaowei' | 'custom';
 export type CoreSourceId = 'official' | 'liuran001' | 'custom';
 export type CoreChannel = 'auto' | 'release' | 'alpha';
+export type ProxyLayoutCols = 1 | 2;
+export type CoreArchId =
+  | 'auto'
+  | 'android-arm64-v8'
+  | 'android-amd64'
+  | 'linux-amd64'
+  | 'linux-arm64'
+  | 'linux-armv7'
+  | 'windows-amd64'
+  | 'windows-arm64'
+  | 'darwin-arm64'
+  | 'darwin-amd64';
 
 export interface BackendProfile {
   id: string;
@@ -183,6 +195,9 @@ export interface MihomoConfig {
 export interface PanelSettings {
   theme: ThemeId;
   fontPreset: FontPreset;
+  customFontName: string;
+  customFontCssUrl: string;
+  customFontDataUrl: string;
   latencyTestUrl: string;
   latencyTimeout: number;
   showParticles: boolean;
@@ -200,9 +215,11 @@ export interface PanelSettings {
   customAvatar: string; // dataURL 或 URL，为空则使用内置看板娘
   mascotName: string;
   compactProxyCards: boolean;
+  proxyLayoutCols: ProxyLayoutCols;
   swipeNavEnabled: boolean;
   coreSource: CoreSourceId;
   coreChannel: CoreChannel;
+  coreArch: CoreArchId;
   customCoreRepo: string;
   customCoreDownloadUrl: string;
   githubMirrorPrefix: string;
