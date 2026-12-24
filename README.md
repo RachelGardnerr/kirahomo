@@ -1,0 +1,123 @@
+<div align="center">
+
+<img src="./public/favicon.svg" width="84" height="84" alt="KiraHomo Logo" />
+
+# KiraHomo ✨
+
+**二次元风格 Mihomo (Clash.Meta) Web 控制面板**
+
+[![AI Generated](https://img.shields.io/badge/AI%20Generated-Antigravity-ff7eb6?style=for-the-badge&logo=sparkles&logoColor=white)](#-ai-生成声明)
+[![React 19](https://img.shields.io/badge/React-19-38bdf8?style=for-the-badge&logo=react&logoColor=white)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-a78bfa?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Vite 6](https://img.shields.io/badge/Vite-6-646cff?style=for-the-badge&logo=vite&logoColor=white)](https://vite.dev/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-34d399?style=for-the-badge)](./LICENSE)
+
+*星夜观测站 × 樱花晴空 × 灵动看板娘 · 桌面与手机全端适配的 Mihomo 面板*
+
+</div>
+
+---
+
+## 🤖 AI 生成声明
+
+> **特别说明：本项目（包括前端架构设计、全部 TypeScript / React / CSS 代码、二次元主题视觉插画、看板娘立绘以及本文档）均由 AI 助手生成与迭代完善。**
+>
+> - 本面板为纯静态前端 Web 应用，所有请求均直接在你的浏览器与你指定的 Mihomo External Controller 之间通信，**不经过任何第三方中转服务器**，也不会收集或上传你的订阅链接、节点信息与访问密钥（`secret`）。
+> - 使用前建议按需审阅代码，并在公网暴露 Mihomo 控制端口时务必设置高强度 `secret` 与访问控制。
+
+---
+
+## ✨ 功能特性
+
+### 🎨 二次元美学与个性化
+- **三套精选二次元主题**：
+  - 🌌 **星夜观测站 (`starlight`)**：深靛星穹未来都市天台背景 + 柔光玻璃拟态
+  - 🌸 **樱花晴空 (`sakura`)**：清新晴空云海樱花矢量插画 + 冰透浅色玻璃
+  - 🍓 **电波甜莓 (`cyber-berry`)**：赛博洋红霓虹暗夜风
+- **可互动二次元看板娘 (`Kira`)**：自带情绪状态徽章与动态对话气泡，在切换代理节点、全组测速、切换运行模式、更新订阅或清理缓存时实时播报反馈，点击头像还可触发互动彩蛋。
+- **二次元美学工坊**：支持上传本地图片自定义背景壁纸与看板娘头像，支持滑块实时调节毛玻璃不透明度、背景高斯模糊度，并可自由开关 Canvas 飘落樱花与星尘粒子动效。
+
+### ⚡ 完整 Mihomo (Clash.Meta) 核心控制
+- **星穹概览**：Rule / Global / Direct 代理模式一键切换、实时上下行速率平滑波形面积图、活跃连接与内核内存监控、主力策略通道速览、机场订阅流量进度条、一键维护工具箱。
+- **代理节点**：策略组展开/折叠、点击切换出口节点、单节点与整组并发测速、延迟分级染色、按延迟排序、仅看可用、标准/紧凑卡片切换。
+- **独立订阅管理 (`Subscriptions`)**：专门分离外部机场订阅（自动过滤 Mihomo 的 `Compatible` 内联规则引用组并修复零值时间戳），展示流量配额进度、上传/下载明细、到期剩余天数、一键全部更新、健康检查及节点列表展开查看。
+- **活跃连接 (`Connections`)**：实时计算每个连接的单连接上下行速率、彩色代理链路面包屑、点击展开连接元数据与完整进程路径、暂停刷新与单条/全部断开。
+- **独立分流规则 (`Rules`)**：将「分流规则表」与「规则集合 (`Rule Providers`)」分标签独立展示，支持关键词搜索、规则类型/行为过滤与一键全部更新规则集。
+- **实时日志终端 (`Logs`)**：WebSocket 实时推送日志、按级别（DEBUG / INFO / WARN / ERROR）过滤、暂停滚动、清空与 `.log` 导出。
+- **内核热配置 & 多后端管理**：支持热修改代理模式、日志等级、Allow LAN、IPv6、TUN 开关；支持重载配置、清 Fake-IP / DNS 缓存、更新 GEO 数据库、重启核心；支持多后端切换与 URL 查询参数自动连接，内置零配置**次元演示空间 (Demo Mode)**。
+- **手机端原生体验**：移动端自动切换底部导航栏（含全面屏 `safe-area` 适配），「活跃连接」与「分流规则」自动切换为免横向滚动的卡片视图，看板娘默认防遮挡收缩。
+
+---
+
+## 🚀 在 Mihomo 中远程拉取（推荐）
+
+本仓库配置了 GitHub Actions 自动构建工作流（`.github/workflows/deploy.yml`），会将生产环境静态编译产物自动发布至 **`gh-pages` 分支**，供 Mihomo 通过 `external-ui-url` 直接远程拉取并解压使用。
+
+在你的 Mihomo `config.yaml` 中添加以下配置：
+
+```yaml
+# 开放局域网监听（如需手机访问，请使用 0.0.0.0:9090）
+external-controller: 0.0.0.0:9090
+secret: "your-strong-secret"
+
+# 远程拉取 KiraHomo 二次元面板
+external-ui: ui
+external-ui-name: kirahomo
+external-ui-url: "https://github.com/<YOUR_USERNAME>/<YOUR_REPO>/archive/refs/heads/gh-pages.zip"
+```
+
+> **提示**：
+> - 务必使用 **`gh-pages.zip`**（已编译的静态产物分支），不要直接填写 `main.zip`（源码分支）。
+> - 如果服务器直连 GitHub 较慢，可在 `external-ui-url` 前加上你信任的 GitHub 下载加速前缀。
+> - 启动或重启 Mihomo 后，浏览器访问 `http://127.0.0.1:9090/ui/kirahomo/`（若未设置 `external-ui-name` 则访问 `http://127.0.0.1:9090/ui/`）即可打开面板。
+> - 也支持通过 URL 参数自动填入后端连接信息：
+>   `http://127.0.0.1:9090/ui/kirahomo/?host=127.0.0.1&port=9090&secret=your-strong-secret`
+
+---
+
+## 🛠️ 本地开发与手动打包
+
+环境要求：Node.js `>= 20`
+
+```bash
+# 1. 克隆源码仓库
+git clone https://github.com/<YOUR_USERNAME>/<YOUR_REPO>.git
+cd <YOUR_REPO>
+
+# 2. 安装依赖
+npm install
+
+# 3. 启动本地开发服务器
+npm run dev
+
+# 4. 打包生产静态文件（输出至 dist/，已配置 base: './' 相对路径）
+npm run build
+```
+
+手动部署时，只需将 `dist/` 目录内的全部文件复制到 Mihomo 配置中的 `external-ui` 目录即可。
+
+---
+
+## 📂 项目目录结构
+
+```text
+├── .github/workflows/deploy.yml   # 自动构建并发布静态产物到 gh-pages 分支
+├── public/
+│   ├── favicon.svg                # 二次元星芒猫耳图标
+│   └── assets/                    # 内置二次元壁纸与看板娘立绘
+├── src/
+│   ├── components/                # 看板娘、樱花星尘特效、流量波形图、后端管理弹窗
+│   ├── context/                   # MihomoContext 全局状态与实时流调度
+│   ├── pages/                     # 概览 / 代理节点 / 订阅管理 / 连接 / 规则 / 日志 / 配置
+│   ├── services/                  # Mihomo HTTP+WS 客户端 & 演示数据模拟器
+│   ├── styles/anime.css           # 三套二次元主题与全端响应式样式系统
+│   ├── types/mihomo.ts            # Mihomo RESTful API 类型定义
+│   └── utils/format.ts            # 流量、延迟、时间及 Compatible 过滤工具
+└── vite.config.ts                 # 相对路径 (base: './') 打包配置
+```
+
+---
+
+## 📄 开源协议
+
+本项目基于 [MIT License](./LICENSE) 开源。再次提醒：本项目由 AI 生成，欢迎自由 Fork、定制壁纸主题与二次开发！
