@@ -3441,7 +3441,7 @@ select {
 }
 
 .mascot-dock.mode-live2d .mascot-bubble {
-  margin-bottom: 246px;
+  margin-bottom: 228px;
 }
 
 @keyframes eqPulse {
@@ -3888,6 +3888,22 @@ select {
   .kira-cutout-img.custom-round {
     width: 72px;
     height: 72px;
+  }
+  /* 手机端真 Live2D 舞台与气泡紧凑防遮挡 */
+  #oml2d-stage {
+    width: 132px !important;
+    height: 162px !important;
+    right: 6px !important;
+    bottom: calc(102px + env(safe-area-inset-bottom)) !important;
+  }
+  .live2d-loading-pill {
+    right: 12px;
+    bottom: calc(114px + env(safe-area-inset-bottom));
+    padding: 6px 11px;
+    font-size: 11px;
+  }
+  .mascot-dock.mode-live2d .mascot-bubble {
+    margin-bottom: 152px;
   }
   .mobile-bottom-nav {
     position: fixed;

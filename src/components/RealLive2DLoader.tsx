@@ -7,33 +7,41 @@ export interface Live2DPresetModel {
   url: string;
   scale: number;
   position: [number, number];
+  mobileScale: number;
+  mobilePosition: [number, number];
 }
 
-// 精选开源 Cubism 3/4 Live2D 预设模型（通过 jsDelivr 全球 CDN 分发）
+// 精选开源 Cubism 3/4 Live2D 预设模型（分别精调桌面端与手机端比例与偏移）
 export const LIVE2D_PRESET_MODELS: Live2DPresetModel[] = [
   {
     id: 'senko',
     name: '🦊 仙狐小姐 (Senko)',
     desc: '温柔治愈系和风狐娘 · Cubism 3 完整骨骼动画',
     url: 'https://fastly.jsdelivr.net/gh/Eikanya/Live2d-model/Live2D/Senko_Normals/senko.model3.json',
-    scale: 0.11,
-    position: [-20, 40],
+    scale: 0.105,
+    position: [-18, 36],
+    mobileScale: 0.058,
+    mobilePosition: [-10, 20],
   },
   {
     id: 'mori-miko',
     name: '🌸 森之巫女 (Mori Miko)',
     desc: '灵动白发狐耳巫女 · 飘逸柔顺发丝物理',
     url: 'https://fastly.jsdelivr.net/gh/Eikanya/Live2d-model/galgame%20live2d/Fox%20Hime%20Zero/mori_miko/mori_miko.model3.json',
-    scale: 0.095,
-    position: [10, 65],
+    scale: 0.09,
+    position: [8, 58],
+    mobileScale: 0.05,
+    mobilePosition: [4, 32],
   },
   {
     id: 'haru',
     name: '✨ 星光学姐 (Haru)',
     desc: 'Live2D 官方经典二次元少女 · 高流畅度表情',
     url: 'https://fastly.jsdelivr.net/gh/guansss/pixi-live2d-display/test/assets/haru/haru_greeter_t03.model3.json',
-    scale: 0.09,
-    position: [0, 50],
+    scale: 0.086,
+    position: [0, 44],
+    mobileScale: 0.048,
+    mobilePosition: [0, 24],
   },
 ];
 
@@ -48,7 +56,6 @@ declare global {
     OML2D?: {
       loadOml2d: (options: Record<string, unknown>) => Oml2dInstance;
     };
-    __kirahomoOml2dLoaded?: boolean;
   }
 }
 
@@ -105,9 +112,22 @@ interface RealLive2DLoaderProps {
   onFallback: (reason: string) => void;
 }
 
-// 真正的 Cubism WebGL Live2D 骨骼模型加载器（按需加载，离线失败时优雅回退）
+// 真正的 Cubism WebGL Live2D 骨骼模型加载器（桌面与手机端自适应尺寸，离线失败时优雅回退）
 export const RealLive2DLoader: React.FC<RealLive2DLoaderProps> = ({ modelUrl, onFallback }) => {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 920 : false
+  );
+
+  // 监听视口宽度跨越移动端断点，实时切换紧凑/桌面尺寸
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 920px)');
+    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    setIsMobile(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -116,6 +136,30 @@ export const RealLive2DLoader: React.FC<RealLive2DLoaderProps> = ({ modelUrl, on
 
     const preset = LIVE2D_PRESET_MODELS.find((m) => m.url === modelUrl);
     const activeUrl = modelUrl.trim() || LIVE2D_PRESET_MODELS[0].url;
+
+    const desktopStage = {
+      width: 220,
+      height: 265,
+      right: '14px',
+      bottom: '50px',
+      zIndex: 42,
+    };
+
+    const mobileStage = {
+      width: 132,
+      height: 162,
+      right: '6px',
+      bottom: '104px',
+      zIndex: 42,
+    };
+
+    const desktopScale = preset?.scale ?? 0.095;
+    const desktopPos = preset?.position ?? [-10, 42];
+    const mobScale = preset?.mobileScale ?? Number((desktopScale * 0.56).toFixed(3));
+    const mobPos = preset?.mobilePosition ?? [
+      Math.round(desktopPos[0] * 0.56),
+      Math.round(desktopPos[1] * 0.56),
+    ];
 
     loadOml2dScript()
       .then(() => {
@@ -129,21 +173,21 @@ export const RealLive2DLoader: React.FC<RealLive2DLoaderProps> = ({ modelUrl, on
           menus: { disable: true },
           tips: { style: { display: 'none' } },
           statusBar: { disable: true },
-          stageStyle: {
-            width: 240,
-            height: 290,
-            right: '12px',
-            bottom: '46px',
-            zIndex: 42,
-          },
+          stageStyle: isMobile ? mobileStage : desktopStage,
+          mobileStageStyle: mobileStage,
           models: [
             {
               path: activeUrl,
-              scale: preset?.scale ?? 0.1,
-              position: preset?.position ?? [-10, 45],
-              stageStyle: {
-                width: 240,
-                height: 290,
+              scale: isMobile ? mobScale : desktopScale,
+              position: isMobile ? mobPos : desktopPos,
+              mobileScale: mobScale,
+              mobilePosition: mobPos,
+              stageStyle: isMobile
+                ? { width: mobileStage.width, height: mobileStage.height }
+                : { width: desktopStage.width, height: desktopStage.height },
+              mobileStageStyle: {
+                width: mobileStage.width,
+                height: mobileStage.height,
               },
             },
           ],
@@ -160,7 +204,7 @@ export const RealLive2DLoader: React.FC<RealLive2DLoaderProps> = ({ modelUrl, on
       cancelled = true;
       cleanupOml2dDom();
     };
-  }, [modelUrl, onFallback]);
+  }, [modelUrl, isMobile, onFallback]);
 
   if (status === 'loading') {
     return (
