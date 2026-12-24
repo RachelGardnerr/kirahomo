@@ -2412,6 +2412,48 @@ select {
   gap: 9px;
 }
 
+/* 面板版本与在线更新卡片 */
+.panel-update-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--bg-card-inner);
+  border: 1px solid var(--border-subtle);
+}
+
+.update-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  flex-wrap: wrap;
+}
+
+.update-meta-row strong {
+  color: var(--text-primary);
+}
+
+.update-status-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.panel-ready-banner {
+  flex-wrap: wrap;
+}
+
+.panel-update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
 /* 主题卡片网格 */
 .theme-preset-grid {
   display: grid;

@@ -1,9 +1,14 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import {
+  CheckCircle2,
+  CloudDownload,
+  Copy,
   Database,
+  ExternalLink,
   Image as ImageIcon,
   Palette,
   Power,
+  RefreshCw,
   RotateCcw,
   Shield,
   Sliders,
@@ -75,8 +80,24 @@ const THEME_PRESETS: Array<{
   },
 ];
 
+const PANEL_REPO = 'RachelGardnerr/kirahomo';
+const PANEL_UI_ZIP_URL = `https://github.com/${PANEL_REPO}/archive/refs/heads/gh-pages.zip`;
+
+function formatBuildTime(iso?: string): string {
+  if (!iso) return '未知';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${y}-${m}-${day} ${hh}:${mm}`;
+}
+
 export const ConfigPage: React.FC = () => {
   const {
+    activeProfile,
     config,
     settings,
     updateConfig,
@@ -85,6 +106,7 @@ export const ConfigPage: React.FC = () => {
     flushFakeIp,
     flushDns,
     upgradeGeo,
+    upgradeUI,
     restartCore,
     updateSettings,
     resetSettings,
@@ -95,6 +117,82 @@ export const ConfigPage: React.FC = () => {
 
   const wallpaperInputRef = useRef<HTMLInputElement | null>(null);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [checkingPanel, setCheckingPanel] = useState(false);
+  const [upgradingPanel, setUpgradingPanel] = useState(false);
+  const [panelUpgradedReady, setPanelUpgradedReady] = useState(false);
+  const [remotePanelInfo, setRemotePanelInfo] = useState<{
+    sha: string;
+    date: string;
+    hasUpdate: boolean;
+    error?: string;
+  } | null>(null);
+
+  const currentVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.0';
+  const currentBuildTime = typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : '';
+
+  const handleCheckPanelUpdate = async () => {
+    setCheckingPanel(true);
+    try {
+      const res = await fetch(`https://api.github.com/repos/${PANEL_REPO}/commits/gh-pages`, {
+        headers: { Accept: 'application/vnd.github+json' },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as {
+        sha?: string;
+        commit?: { committer?: { date?: string }; author?: { date?: string } };
+      };
+      const remoteDate = data.commit?.committer?.date || data.commit?.author?.date || '';
+      const shortSha = (data.sha || '').slice(0, 7) || 'latest';
+      const localTs = currentBuildTime ? new Date(currentBuildTime).getTime() : 0;
+      const remoteTs = remoteDate ? new Date(remoteDate).getTime() : 0;
+      // 远程构建时间晚于本地构建时间 3 分钟以上则判定为存在新版本
+      const hasUpdate = Boolean(remoteTs && localTs && remoteTs - localTs > 180_000);
+
+      setRemotePanelInfo({ sha: shortSha, date: remoteDate, hasUpdate });
+      if (hasUpdate) {
+        notify(`发现新版本面板构建 (${shortSha})，可点击「立即更新面板」`, 'info');
+        speakMascot('检测到星穹观测站有新版本发布啦！点击更新面板立刻同步吧~ ✨', 'excited');
+      } else {
+        notify('当前 KiraHomo 面板已是最新版本 ✨', 'success');
+        speakMascot('检查完毕！指挥官正在使用的就是最新版本的面板哦~ 🌸', 'happy');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '无法连接 GitHub API';
+      setRemotePanelInfo({ sha: '', date: '', hasUpdate: false, error: msg });
+      notify(`检查远程版本失败：${msg}`, 'warning');
+    } finally {
+      setCheckingPanel(false);
+    }
+  };
+
+  const handleUpgradeUI = async () => {
+    setUpgradingPanel(true);
+    try {
+      const ok = await upgradeUI();
+      if (ok) {
+        setPanelUpgradedReady(true);
+      }
+    } finally {
+      setUpgradingPanel(false);
+    }
+  };
+
+  const handleHardReload = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('_refresh', String(Date.now()));
+    window.location.replace(url.toString());
+  };
+
+  const handleCopyExternalUiConfig = async () => {
+    const snippet = `external-ui: ui\nexternal-ui-name: kirahomo\nexternal-ui-url: "${PANEL_UI_ZIP_URL}"`;
+    try {
+      await navigator.clipboard.writeText(snippet);
+      notify('已复制 Mihomo 远程拉取配置到剪贴板', 'success');
+    } catch {
+      notify('复制失败，请手动复制配置链接', 'warning');
+    }
+  };
 
   const handleImageUpload = (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -429,9 +527,120 @@ export const ConfigPage: React.FC = () => {
               <button type="button" className="btn-secondary" onClick={upgradeGeo}>
                 <Shield size={14} /> 更新 GEO 库
               </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={handleUpgradeUI}
+                disabled={upgradingPanel}
+              >
+                <CloudDownload size={14} className={upgradingPanel ? 'spin-icon' : ''} />{' '}
+                {upgradingPanel ? '更新面板中...' : '更新面板'}
+              </button>
               <button type="button" className="btn-danger" onClick={restartCore}>
                 <Power size={14} /> 重启核心
               </button>
+            </div>
+          </section>
+
+          {/* 面板版本与在线更新 */}
+          <section className="panel-card glass-card">
+            <div className="panel-card-header">
+              <div className="panel-title-wrap">
+                <CloudDownload size={18} className="accent-cyan-icon" />
+                <div>
+                  <h2>更新 KiraHomo 面板 ✨</h2>
+                  <p>调用 Mihomo 原生接口 (POST /upgrade/ui) 一键拉取最新面板</p>
+                </div>
+              </div>
+              <span className="pill-badge cyan mono">v{currentVersion}</span>
+            </div>
+
+            <div className="panel-update-meta">
+              <div className="update-meta-row">
+                <span>当前本地构建</span>
+                <strong className="mono">{formatBuildTime(currentBuildTime)}</strong>
+              </div>
+              <div className="update-meta-row">
+                <span>当前连接后端</span>
+                <strong>{activeProfile.name}</strong>
+              </div>
+              {remotePanelInfo && !remotePanelInfo.error && (
+                <div className="update-meta-row">
+                  <span>GitHub 最新产物 ({remotePanelInfo.sha})</span>
+                  <div className="update-status-inline">
+                    <strong className="mono">{formatBuildTime(remotePanelInfo.date)}</strong>
+                    {remotePanelInfo.hasUpdate ? (
+                      <span className="pill-badge pink">发现新版本</span>
+                    ) : (
+                      <span className="mini-tag active">
+                        <CheckCircle2 size={11} /> 已是最新
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+              {remotePanelInfo?.error && (
+                <div className="probe-banner fail">
+                  <span>远程版本检测失败：{remotePanelInfo.error}（仍可直接点击下方按钮让 Mihomo 拉取更新）</span>
+                </div>
+              )}
+            </div>
+
+            {panelUpgradedReady && (
+              <div className="probe-banner ok panel-ready-banner">
+                <CheckCircle2 size={15} />
+                <span>
+                  {activeProfile.isDemo
+                    ? '演示更新流程已完成！连接真实 Mihomo 即可热更新本地 UI'
+                    : '最新面板已下载解压完毕，点击刷新页面即可加载新版！'}
+                </span>
+                {!activeProfile.isDemo && (
+                  <button
+                    type="button"
+                    className="btn-primary small"
+                    onClick={handleHardReload}
+                    style={{ marginLeft: 'auto' }}
+                  >
+                    <RefreshCw size={13} /> 立即刷新
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="panel-update-actions">
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={handleUpgradeUI}
+                disabled={upgradingPanel}
+              >
+                <CloudDownload size={15} className={upgradingPanel ? 'spin-icon' : ''} />
+                <span>{upgradingPanel ? '正在拉取最新面板...' : '立即更新面板'}</span>
+              </button>
+
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={handleCheckPanelUpdate}
+                disabled={checkingPanel}
+              >
+                <RefreshCw size={14} className={checkingPanel ? 'spin-icon' : ''} />
+                <span>{checkingPanel ? '检测中...' : '检查版本'}</span>
+              </button>
+
+              <button type="button" className="btn-secondary" onClick={handleCopyExternalUiConfig}>
+                <Copy size={14} /> 复制拉取配置
+              </button>
+
+              <a
+                href={`https://github.com/${PANEL_REPO}`}
+                target="_blank"
+                rel="noreferrer"
+                className="btn-secondary"
+                style={{ textDecoration: 'none' }}
+              >
+                <ExternalLink size={14} /> GitHub 仓库
+              </a>
             </div>
           </section>
         </div>

@@ -150,6 +150,7 @@ interface MihomoContextValue {
   flushFakeIp: () => Promise<void>;
   flushDns: () => Promise<void>;
   upgradeGeo: () => Promise<void>;
+  upgradeUI: () => Promise<boolean>;
   restartCore: () => Promise<void>;
 
   // 个性化设置 & 看板娘 & 语音 & Toast
@@ -1061,6 +1062,32 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [activeProfile.isDemo, client, notify, speakMascot]);
 
+  const upgradeUI = useCallback(async (): Promise<boolean> => {
+    speakMascot('正在通知 Mihomo 从远程仓库拉取最新面板文件，稍等一下哦~ ✨', 'testing');
+    if (activeProfile.isDemo) {
+      await new Promise((r) => setTimeout(r, 900));
+      notify('演示模式：已模拟调用 POST /upgrade/ui 更新面板完成', 'success');
+      speakMascot('演示面板更新成功！连接真实 Mihomo 后端后即可真正热更新面板哦~ 🌟', 'excited');
+      return true;
+    }
+    if (!client) return false;
+    try {
+      await client.upgradeUI();
+      notify('面板已通过 Mihomo 更新完成！即将刷新页面生效', 'success');
+      speakMascot('哇~ 最新版 KiraHomo 面板拉取完成啦！刷新页面即可焕然一新✨', 'excited');
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '未知错误';
+      if (msg.includes('404')) {
+        notify('当前 Mihomo 内核不支持 /upgrade/ui，或未在 config.yaml 配置 external-ui-url', 'warning');
+      } else {
+        notify(`更新面板失败: ${msg}`, 'error');
+      }
+      speakMascot('面板更新遇到一点小问题，请检查 config.yaml 是否配置了 external-ui-url 哦！', 'alert');
+      return false;
+    }
+  }, [activeProfile.isDemo, client, notify, speakMascot]);
+
   const restartCore = useCallback(async () => {
     if (activeProfile.isDemo) {
       notify('内核已重启 (演示)', 'success');
@@ -1201,6 +1228,7 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     flushFakeIp,
     flushDns,
     upgradeGeo,
+    upgradeUI,
     restartCore,
     settings,
     updateSettings,

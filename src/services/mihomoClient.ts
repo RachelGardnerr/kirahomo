@@ -198,6 +198,10 @@ export class MihomoClient {
     return this.request<void>('/configs/geo', { method: 'POST' });
   }
 
+  public upgradeUI(): Promise<void> {
+    return this.request<void>('/upgrade/ui', { method: 'POST' });
+  }
+
   // WebSocket 实时订阅
   public subscribeTraffic(onData: (data: TrafficData) => void, onError?: () => void): () => void {
     const ws = new WebSocket(this.getWsUrl('/traffic'));
