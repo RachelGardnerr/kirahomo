@@ -1,18 +1,23 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CloudDownload,
   Copy,
   Database,
   ExternalLink,
   Image as ImageIcon,
+  Music,
   Palette,
+  Play,
   Power,
   RefreshCw,
   RotateCcw,
   Shield,
   Sliders,
   Sparkles,
+  Trash2,
   Upload,
   UserCircle2,
   Volume2,
@@ -21,7 +26,24 @@ import {
 import { CoreUpdateCard } from '../components/CoreUpdateCard';
 import { LIVE2D_PRESET_MODELS } from '../components/RealLive2DLoader';
 import { useMihomo } from '../context/MihomoContext';
-import type { FontPreset, LogLevel, MascotMode, ProxyMode, ThemeId, VoiceLang } from '../types/mihomo';
+import {
+  clearAllCustomAudioFiles,
+  deleteCustomAudioFile,
+  listCustomAudioMeta,
+  saveCustomAudioFile,
+} from '../services/customAudioStore';
+import { CUSTOM_VOICE_SLOTS, voiceEngine } from '../services/voiceEngine';
+import type {
+  CustomAudioMeta,
+  CustomVoiceSlot,
+  FontPreset,
+  LogLevel,
+  MascotMode,
+  ProxyMode,
+  ThemeId,
+  VoiceLang,
+} from '../types/mihomo';
+import { formatBytes, formatCoreDisplayLabel } from '../utils/format';
 
 const FONT_PRESETS: Array<{ id: FontPreset; label: string; sample: string }> = [
   { id: 'wenkai', label: '🌸 霞鹜柔楷 (二次元轻小说风 · 推荐)', sample: '星穹观测站 28ms' },
@@ -101,6 +123,7 @@ function formatBuildTime(iso?: string): string {
 export const ConfigPage: React.FC = () => {
   const {
     activeProfile,
+    version,
     config,
     settings,
     updateConfig,
@@ -121,6 +144,121 @@ export const ConfigPage: React.FC = () => {
   const wallpaperInputRef = useRef<HTMLInputElement | null>(null);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const fontInputRef = useRef<HTMLInputElement | null>(null);
+  const audioInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingAudioSlotRef = useRef<CustomVoiceSlot>('default');
+
+  const [customAudioMeta, setCustomAudioMeta] = useState<
+    Partial<Record<CustomVoiceSlot, CustomAudioMeta>>
+  >({});
+  const [showAllVoiceSlots, setShowAllVoiceSlots] = useState(false);
+  const [playingSlot, setPlayingSlot] = useState<CustomVoiceSlot | null>(null);
+  const [voiceDiag, setVoiceDiag] = useState(() => voiceEngine.getDiagnostics());
+
+  useEffect(() => {
+    let active = true;
+    listCustomAudioMeta().then((meta) => {
+      if (active) setCustomAudioMeta(meta);
+    });
+    const refreshDiag = () => setVoiceDiag(voiceEngine.getDiagnostics());
+    refreshDiag();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.addEventListener?.('voiceschanged', refreshDiag);
+      return () => {
+        active = false;
+        window.speechSynthesis.removeEventListener?.('voiceschanged', refreshDiag);
+      };
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const configuredCustomSlotsCount = CUSTOM_VOICE_SLOTS.filter(
+    (s) => Boolean(customAudioMeta[s.id]) || Boolean(settings.customVoiceUrls?.[s.id]?.trim())
+  ).length;
+
+  const triggerAudioUpload = (slot: CustomVoiceSlot) => {
+    pendingAudioSlotRef.current = slot;
+    audioInputRef.current?.click();
+  };
+
+  const handleAudioFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      notify('音频文件超过 15MB，建议裁剪为短语音片段（如 MP3 / OGG / WAV）', 'warning');
+      return;
+    }
+    const slot = pendingAudioSlotRef.current;
+    try {
+      const meta = await saveCustomAudioFile(slot, file);
+      setCustomAudioMeta((prev) => ({ ...prev, [slot]: meta }));
+      if (!settings.customVoiceEnabled) {
+        updateSettings({ customVoiceEnabled: true });
+      }
+      const slotLabel = CUSTOM_VOICE_SLOTS.find((s) => s.id === slot)?.label || slot;
+      notify(`已保存自定义声音「${file.name}」至 ${slotLabel}`, 'success');
+      // 上传后立刻试听反馈
+      setPlayingSlot(slot);
+      await voiceEngine.previewCustomSlot(
+        slot,
+        settings.customVoiceUrls?.[slot],
+        settings.voiceVolume,
+        settings.voiceRate,
+        () => setPlayingSlot(slot),
+        () => setPlayingSlot((cur) => (cur === slot ? null : cur))
+      );
+    } catch (err) {
+      notify(`保存声音文件失败：${err instanceof Error ? err.message : '未知错误'}`, 'error');
+    }
+  };
+
+  const handleCustomVoiceUrlChange = (slot: CustomVoiceSlot, url: string) => {
+    updateSettings({
+      customVoiceUrls: {
+        ...(settings.customVoiceUrls || {}),
+        [slot]: url,
+      },
+    });
+  };
+
+  const handlePreviewCustomSlot = async (slot: CustomVoiceSlot) => {
+    const ok = await voiceEngine.previewCustomSlot(
+      slot,
+      settings.customVoiceUrls?.[slot],
+      settings.voiceVolume,
+      settings.voiceRate,
+      () => setPlayingSlot(slot),
+      () => setPlayingSlot((cur) => (cur === slot ? null : cur))
+    );
+    if (!ok) {
+      setPlayingSlot(null);
+      notify('无法播放该自定义声音，请检查文件格式或音频链接是否可访问', 'warning');
+    }
+  };
+
+  const handleClearCustomSlot = async (slot: CustomVoiceSlot) => {
+    await deleteCustomAudioFile(slot);
+    setCustomAudioMeta((prev) => {
+      const next = { ...prev };
+      delete next[slot];
+      return next;
+    });
+    if (settings.customVoiceUrls?.[slot]) {
+      const nextUrls = { ...(settings.customVoiceUrls || {}) };
+      delete nextUrls[slot];
+      updateSettings({ customVoiceUrls: nextUrls });
+    }
+    notify('已清除该场景的自定义声音', 'info');
+  };
+
+  const handleClearAllCustomSounds = async () => {
+    await clearAllCustomAudioFiles();
+    setCustomAudioMeta({});
+    updateSettings({ customVoiceUrls: {}, customVoiceEnabled: false });
+    notify('已清空全部自定义声音文件', 'info');
+  };
 
   const [checkingPanel, setCheckingPanel] = useState(false);
   const [upgradingPanel, setUpgradingPanel] = useState(false);
@@ -504,16 +642,40 @@ export const ConfigPage: React.FC = () => {
               <div className="setting-row">
                 <div>
                   <div className="setting-title">播报声线语言</div>
-                  <div className="setting-desc">自动匹配系统最佳二次元女声（含日语专属台词）</div>
+                  <div className="setting-desc">
+                    日语内置离线二次元神经语音（免装手机日语包），中文自动匹配系统女声
+                  </div>
                 </div>
                 <select
                   className="anime-select"
                   value={settings.voiceLang}
-                  onChange={(e) => updateSettings({ voiceLang: e.target.value as VoiceLang })}
+                  onChange={(e) => {
+                    const nextLang = e.target.value as VoiceLang;
+                    updateSettings({ voiceLang: nextLang });
+                  }}
                 >
                   <option value="zh">🇨🇳 软萌中文播报</option>
-                  <option value="ja">🇯🇵 日语二次元萌音 (日本語)</option>
+                  <option value="ja">🇯🇵 日语二次元萌音 (内置离线日语包)</option>
                 </select>
+              </div>
+
+              <div className="voice-diag-banner">
+                <Sparkles size={13} />
+                <span>
+                  {settings.customVoiceEnabled && configuredCustomSlotsCount > 0
+                    ? `优先使用自定义声音文件（已配置 ${configuredCustomSlotsCount} 个场景），未配置场景自动回退当前语种`
+                    : settings.voiceLang === 'ja'
+                    ? `已内置 12 组离线日语神经萌音 (Nanami)，无需手机安装日语 TTS 即可发声${
+                        voiceDiag.jaVoicesCount > 0
+                          ? ` · 系统另检测到 ${voiceDiag.jaVoicesCount} 个日语引擎`
+                          : ''
+                      }`
+                    : voiceDiag.zhVoicesCount > 0
+                    ? `已检测到 ${voiceDiag.zhVoicesCount} 个系统中文语音引擎`
+                    : voiceDiag.nativeBridgeAvailable
+                    ? '已就绪：Android App 原生语音引擎'
+                    : '未检测到系统中文 TTS，将自动启用云端语音或提示音兜底（也可上传自定义音频）'}
+                </span>
               </div>
 
               <div className="form-row">
@@ -539,6 +701,148 @@ export const ConfigPage: React.FC = () => {
                     onChange={(e) => updateSettings({ voiceRate: Number(e.target.value) })}
                   />
                 </div>
+              </div>
+
+              <div className="form-field">
+                <label>播报音量 (Volume)：{Math.round((settings.voiceVolume ?? 0.88) * 100)}%</label>
+                <input
+                  type="range"
+                  min={0.1}
+                  max={1}
+                  step={0.05}
+                  value={settings.voiceVolume ?? 0.88}
+                  onChange={(e) => updateSettings({ voiceVolume: Number(e.target.value) })}
+                />
+              </div>
+
+              {/* 用户自定义声音文件管理 */}
+              <div className="setting-row">
+                <div>
+                  <div className="setting-title">启用自定义声音文件 🎵</div>
+                  <div className="setting-desc">
+                    上传本地音频（MP3/WAV/OGG/M4A）或填入音频直链，替代默认语音播报
+                  </div>
+                </div>
+                <label className="anime-switch">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.customVoiceEnabled)}
+                    onChange={(e) => updateSettings({ customVoiceEnabled: e.target.checked })}
+                  />
+                  <span className="switch-slider" />
+                </label>
+              </div>
+
+              <input
+                ref={audioInputRef}
+                type="file"
+                accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.webm"
+                style={{ display: 'none' }}
+                onChange={handleAudioFileUpload}
+              />
+
+              <div className="custom-voice-box">
+                <div className="custom-voice-header">
+                  <div className="custom-voice-title">
+                    <Music size={14} className="accent-pink-icon" />
+                    <span>自定义声音槽位（本地 IndexedDB 持久化）</span>
+                    <span className="mini-tag mono">{configuredCustomSlotsCount}/8</span>
+                  </div>
+                  {configuredCustomSlotsCount > 0 && (
+                    <button
+                      type="button"
+                      className="text-link-btn"
+                      onClick={handleClearAllCustomSounds}
+                    >
+                      清空全部
+                    </button>
+                  )}
+                </div>
+
+                <div className="custom-voice-list">
+                  {(showAllVoiceSlots ? CUSTOM_VOICE_SLOTS : CUSTOM_VOICE_SLOTS.slice(0, 2)).map(
+                    (slotDef) => {
+                      const localMeta = customAudioMeta[slotDef.id];
+                      const remoteUrl = settings.customVoiceUrls?.[slotDef.id] || '';
+                      const hasSound = Boolean(localMeta) || Boolean(remoteUrl.trim());
+                      const isPlaying = playingSlot === slotDef.id;
+
+                      return (
+                        <div
+                          key={slotDef.id}
+                          className={`custom-voice-slot ${hasSound ? 'configured' : ''}`}
+                        >
+                          <div className="custom-voice-slot-top">
+                            <div className="custom-voice-slot-info">
+                              <strong>{slotDef.label}</strong>
+                              <small>{slotDef.desc}</small>
+                            </div>
+                            <div className="custom-voice-slot-actions">
+                              <button
+                                type="button"
+                                className="btn-secondary small"
+                                onClick={() => triggerAudioUpload(slotDef.id)}
+                              >
+                                <Upload size={12} /> 上传
+                              </button>
+                              {hasSound && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className={`icon-btn tiny ${isPlaying ? 'active' : ''}`}
+                                    onClick={() => handlePreviewCustomSlot(slotDef.id)}
+                                    title="试听此声音"
+                                  >
+                                    <Play size={12} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="icon-btn tiny danger-ghost"
+                                    onClick={() => handleClearCustomSlot(slotDef.id)}
+                                    title="移除此声音"
+                                  >
+                                    <Trash2 size={12} />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+
+                          {localMeta && (
+                            <div className="custom-voice-file-pill mono">
+                              <Music size={11} />
+                              <span className="truncate">{localMeta.name}</span>
+                              <span>{formatBytes(localMeta.size)}</span>
+                            </div>
+                          )}
+
+                          <input
+                            type="text"
+                            className="custom-voice-url-input"
+                            value={remoteUrl}
+                            onChange={(e) =>
+                              handleCustomVoiceUrlChange(slotDef.id, e.target.value)
+                            }
+                            placeholder="或粘贴在线音频直链（.mp3 / .wav / .ogg，本地文件优先）"
+                          />
+                        </div>
+                      );
+                    }
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  className="assets-toggle-btn"
+                  onClick={() => setShowAllVoiceSlots((v) => !v)}
+                >
+                  <span>
+                    {showAllVoiceSlots
+                      ? '收起更多分场景声音槽位'
+                      : `展开全部 8 个场景声音槽位（测速 / 切换模式 / 订阅 / 摸头互动等）`}
+                  </span>
+                  {showAllVoiceSlots ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </button>
               </div>
             </div>
           </section>
@@ -629,8 +933,8 @@ export const ConfigPage: React.FC = () => {
                 <strong className="mono">{formatBuildTime(currentBuildTime)}</strong>
               </div>
               <div className="update-meta-row">
-                <span>当前连接后端</span>
-                <strong>{activeProfile.name}</strong>
+                <span>当前内核版本</span>
+                <strong className="mono">{formatCoreDisplayLabel(activeProfile, version)}</strong>
               </div>
               {remotePanelInfo && !remotePanelInfo.error && (
                 <div className="update-meta-row">

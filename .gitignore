@@ -6,7 +6,18 @@ node_modules
 # Build output (源码分支不追踪 dist，编译产物通过 gh-pages 分支分发)
 dist
 dist-ssr
+dist.zip
+*.apk
+*.jks
+*.keystore
 *.local
+
+# Android Gradle 临时产物与自动同步的前端静态资源
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/www/
+android/local.properties
 
 # Logs
 logs

@@ -1,13 +1,17 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   GitBranch,
   Globe2,
+  Maximize2,
   Radio,
   RefreshCw,
+  RotateCcw,
   Shield,
   Sparkles,
   Zap,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { useMihomo } from '../context/MihomoContext';
 import type { ProxyItem } from '../types/mihomo';
@@ -78,6 +82,135 @@ export const TopologyPage: React.FC = () => {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [testingVisible, setTestingVisible] = useState(false);
+  const [zoom, setZoom] = useState<number>(1);
+  const [fitToView, setFitToView] = useState<boolean>(false);
+  const [isDragging, setIsDragging] = useState<boolean>(false);
+
+  const scrollBoxRef = useRef<HTMLDivElement | null>(null);
+  const dragStateRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    scrollLeft: number;
+    scrollTop: number;
+    moved: boolean;
+  }>({ active: false, startX: 0, startY: 0, scrollLeft: 0, scrollTop: 0, moved: false });
+  const pinchStateRef = useRef<{ active: boolean; startDist: number; startZoom: number }>({
+    active: false,
+    startDist: 0,
+    startZoom: 1,
+  });
+  const suppressClickRef = useRef(false);
+
+  const clampZoom = (v: number) => Math.max(0.55, Math.min(1.8, Number(v.toFixed(2))));
+
+  const handleZoomIn = () => {
+    setFitToView(false);
+    setZoom((z) => clampZoom(z + 0.15));
+  };
+
+  const handleZoomOut = () => {
+    setFitToView(false);
+    setZoom((z) => clampZoom(z - 0.15));
+  };
+
+  const handleResetZoom = () => {
+    setFitToView(false);
+    setZoom(1);
+    scrollBoxRef.current?.scrollTo({ left: 0, top: 0, behavior: 'smooth' });
+  };
+
+  const handleToggleFit = () => {
+    setFitToView((prev) => {
+      const next = !prev;
+      if (next) {
+        setZoom(1);
+        scrollBoxRef.current?.scrollTo({ left: 0, top: 0, behavior: 'smooth' });
+      }
+      return next;
+    });
+  };
+
+  const scrollToLayer = useCallback((ratio: number) => {
+    const el = scrollBoxRef.current;
+    if (!el) return;
+    setFitToView(false);
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    el.scrollTo({ left: Math.round(maxScroll * ratio), behavior: 'smooth' });
+  }, []);
+
+  // 鼠标拖拽平移画布（区分点击与拖动，避免误触节点）
+  const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || !scrollBoxRef.current) return;
+    dragStateRef.current = {
+      active: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      scrollLeft: scrollBoxRef.current.scrollLeft,
+      scrollTop: scrollBoxRef.current.scrollTop,
+      moved: false,
+    };
+    setIsDragging(true);
+  };
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const st = dragStateRef.current;
+    if (!st.active || !scrollBoxRef.current) return;
+    const dx = e.clientX - st.startX;
+    const dy = e.clientY - st.startY;
+    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+      st.moved = true;
+    }
+    if (st.moved) {
+      scrollBoxRef.current.scrollLeft = st.scrollLeft - dx;
+      scrollBoxRef.current.scrollTop = st.scrollTop - dy;
+    }
+  };
+
+  const endMouseDrag = () => {
+    if (dragStateRef.current.moved) {
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 80);
+    }
+    dragStateRef.current.active = false;
+    dragStateRef.current.moved = false;
+    setIsDragging(false);
+  };
+
+  // 移动端双指捏合缩放 & 阻断冒泡防止触发外层左右切页手势
+  const handleCanvasTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchStateRef.current = {
+        active: true,
+        startDist: Math.hypot(dx, dy) || 1,
+        startZoom: zoom,
+      };
+      setFitToView(false);
+    }
+  };
+
+  const handleCanvasTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    if (e.touches.length === 2 && pinchStateRef.current.active) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      const scale = dist / pinchStateRef.current.startDist;
+      setZoom(clampZoom(pinchStateRef.current.startZoom * scale));
+    }
+  };
+
+  const handleCanvasTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    if (e.touches.length < 2) {
+      pinchStateRef.current.active = false;
+    }
+  };
 
   // 统计每个策略组和出口节点的实时活跃连接与吞吐量
   const liveStats = useMemo(() => {
@@ -295,7 +428,7 @@ export const TopologyPage: React.FC = () => {
   };
 
   return (
-    <div className="page-stack">
+    <div className="page-stack topology-page" data-no-swipe="true">
       {/* 顶部控制栏 */}
       <section className="toolbar-card glass-card">
         <div className="subtab-pills">
@@ -336,13 +469,13 @@ export const TopologyPage: React.FC = () => {
 
       {/* 主星图舞台 + 右侧检视操作卡 */}
       <section className="topology-layout">
-        <div className="panel-card glass-card topology-canvas-card">
+        <div className="panel-card glass-card topology-canvas-card" data-no-swipe="true">
           <div className="panel-card-header">
             <div className="panel-title-wrap">
               <Sparkles size={18} className="accent-pink-icon" />
               <div>
                 <h2>二次元星轨流量拓扑</h2>
-                <p>点击任意策略组可直接切换节点 · 点击出口星辰可单点脉冲测速</p>
+                <p>左右自由拖拽浏览（已锁定防误切页）· 支持双指缩放与点击操控</p>
               </div>
             </div>
             <div className="topo-legend">
@@ -355,10 +488,84 @@ export const TopologyPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="topology-svg-scroll">
+          {/* 拓扑交互控制条：快速定位三层 + 缩放 / 全景适配 */}
+          <div className="topo-interact-bar">
+            <div className="topo-layer-jumps">
+              <button type="button" className="chip-btn mini" onClick={() => scrollToLayer(0)}>
+                01 核心
+              </button>
+              <button type="button" className="chip-btn mini" onClick={() => scrollToLayer(0.5)}>
+                02 策略
+              </button>
+              <button type="button" className="chip-btn mini" onClick={() => scrollToLayer(1)}>
+                03 出口
+              </button>
+            </div>
+            <div className="topo-zoom-controls">
+              <button
+                type="button"
+                className="icon-btn tiny"
+                onClick={handleZoomOut}
+                title="缩小拓扑图"
+                aria-label="缩小"
+              >
+                <ZoomOut size={13} />
+              </button>
+              <span className="topo-zoom-label mono">
+                {fitToView ? '适配' : `${Math.round(zoom * 100)}%`}
+              </span>
+              <button
+                type="button"
+                className="icon-btn tiny"
+                onClick={handleZoomIn}
+                title="放大拓扑图"
+                aria-label="放大"
+              >
+                <ZoomIn size={13} />
+              </button>
+              <button
+                type="button"
+                className={`chip-btn mini ${fitToView ? 'active' : ''}`}
+                onClick={handleToggleFit}
+                title="一屏完整展示全部三层拓扑"
+              >
+                <Maximize2 size={11} /> 全景
+              </button>
+              <button
+                type="button"
+                className="icon-btn tiny"
+                onClick={handleResetZoom}
+                title="重置视图 (100%)"
+                aria-label="重置视图"
+              >
+                <RotateCcw size={12} />
+              </button>
+            </div>
+          </div>
+
+          <div
+            ref={scrollBoxRef}
+            className={`topology-svg-scroll ${isDragging ? 'is-dragging' : ''} ${
+              fitToView ? 'is-fit' : ''
+            }`}
+            data-no-swipe="true"
+            onMouseDown={handleMouseDown}
+            onMouseMove={handleMouseMove}
+            onMouseUp={endMouseDrag}
+            onMouseLeave={endMouseDrag}
+            onTouchStart={handleCanvasTouchStart}
+            onTouchMove={handleCanvasTouchMove}
+            onTouchEnd={handleCanvasTouchEnd}
+            onTouchCancel={handleCanvasTouchEnd}
+          >
             <svg
               viewBox={`0 0 ${graph.svgWidth} ${graph.svgHeight}`}
               className="topology-svg"
+              style={
+                fitToView
+                  ? { width: '100%', minWidth: '100%' }
+                  : { width: `${Math.round(740 * zoom)}px`, minWidth: `${Math.round(740 * zoom)}px` }
+              }
               role="img"
               aria-label="Mihomo 代理节点星轨拓扑图"
             >
@@ -466,7 +673,10 @@ export const TopologyPage: React.FC = () => {
                     opacity={isDimmed ? 0.25 : 1}
                     onMouseEnter={() => setHoveredId(node.id)}
                     onMouseLeave={() => setHoveredId(null)}
-                    onClick={() => setSelectedId(node.id)}
+                    onClick={() => {
+                      if (suppressClickRef.current) return;
+                      setSelectedId(node.id);
+                    }}
                   >
                     <rect
                       x={rx}

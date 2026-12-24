@@ -22,6 +22,7 @@ import type { NavTab, ProxyMode } from '../types/mihomo';
 import {
   extractRegionTag,
   formatBytes,
+  formatCoreDisplayLabel,
   formatExpireDate,
   formatRelativeTime,
   formatRemainingDays,
@@ -123,7 +124,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
               星穹观测站已就绪，<span className="gradient-text">指挥官</span>
             </h1>
             <p className="hero-subtitle">
-              当前接入 <strong>{activeProfile.name}</strong> · 已加载{' '}
+              当前接入 <strong className="mono">{formatCoreDisplayLabel(activeProfile, version)}</strong> · 已加载{' '}
               <strong>{Object.keys(proxies).length}</strong> 个策略与节点、
               <strong>{rules.length}</strong> 条分流规则
             </p>

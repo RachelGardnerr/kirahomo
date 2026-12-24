@@ -222,58 +222,102 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
                 key={group.name}
                 className={`proxy-group-card glass-card ${isCollapsed ? 'is-collapsed' : 'is-expanded'}`}
               >
-                <div
-                  className={`proxy-group-header ${isTwoColCollapsed ? 'compact-header' : ''}`}
-                  onClick={() => toggleCollapse(group.name)}
-                >
-                  <div className="proxy-group-title-area">
-                    <div className="proxy-group-title-row">
+                {isTwoColCollapsed ? (
+                  <div
+                    className="proxy-group-header compact-header two-col-card-header"
+                    onClick={() => toggleCollapse(group.name)}
+                  >
+                    <div className="two-col-top-row">
                       <h3 className="truncate" title={group.name}>
                         {group.name}
                       </h3>
                       <span className={`group-type-badge ${group.type.toLowerCase()}`}>
                         {group.type}
                       </span>
-                      {!isTwoColCollapsed && (
-                        <span className="mini-tag">{group.all?.length || 0} 节点</span>
-                      )}
                     </div>
-                    <div className="proxy-group-subtitle">
-                      <span className="truncate" title={group.now || '无'}>
-                        {isTwoColCollapsed ? '' : '当前：'}
-                        <strong>{group.now || '无'}</strong>
-                      </span>
-                      <span className={`delay-badge ${nowTier} mono`}>{getDelayLabel(nowDelay)}</span>
-                    </div>
-                  </div>
 
-                  <div className="proxy-group-actions" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      type="button"
-                      className={
-                        isTwoColCollapsed
-                          ? `icon-btn small ${isTestingGroup ? 'spinning' : ''}`
-                          : `btn-secondary small ${isTestingGroup ? 'loading' : ''}`
-                      }
-                      onClick={() => testGroupDelay(group.name)}
-                      disabled={isTestingGroup}
-                      title="测速本组全部节点"
-                    >
-                      <Zap size={13} className={isTestingGroup ? 'spin-icon' : ''} />
-                      {!isTwoColCollapsed && (
-                        <span>{isTestingGroup ? '测速中...' : '全组测速'}</span>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn small"
-                      onClick={() => toggleCollapse(group.name)}
-                      aria-label="展开或折叠"
-                    >
-                      {isCollapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
-                    </button>
+                    <div className="two-col-now-row" title={group.now || '无'}>
+                      <span className={`two-col-now-dot ${nowTier}`} />
+                      <strong className="truncate">{group.now || '无'}</strong>
+                    </div>
+
+                    <div className="two-col-footer-row">
+                      <div className="two-col-status-left">
+                        <span className={`delay-badge ${nowTier} mono`}>
+                          {getDelayLabel(nowDelay)}
+                        </span>
+                        <span className="two-col-count mono" title={`${group.all?.length || 0} 个节点`}>
+                          {group.all?.length || 0}项
+                        </span>
+                      </div>
+                      <div className="proxy-group-actions" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          className={`icon-btn tiny ${isTestingGroup ? 'spinning' : ''}`}
+                          onClick={() => testGroupDelay(group.name)}
+                          disabled={isTestingGroup}
+                          title="测速本组全部节点"
+                        >
+                          <Zap size={12} className={isTestingGroup ? 'spin-icon' : ''} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn tiny"
+                          onClick={() => toggleCollapse(group.name)}
+                          aria-label="展开策略组"
+                        >
+                          <ChevronDown size={14} />
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div
+                    className="proxy-group-header"
+                    onClick={() => toggleCollapse(group.name)}
+                  >
+                    <div className="proxy-group-title-area">
+                      <div className="proxy-group-title-row">
+                        <h3 className="truncate" title={group.name}>
+                          {group.name}
+                        </h3>
+                        <span className={`group-type-badge ${group.type.toLowerCase()}`}>
+                          {group.type}
+                        </span>
+                        <span className="mini-tag">{group.all?.length || 0} 节点</span>
+                      </div>
+                      <div className="proxy-group-subtitle">
+                        <span className="truncate" title={group.now || '无'}>
+                          当前：<strong>{group.now || '无'}</strong>
+                        </span>
+                        <span className={`delay-badge ${nowTier} mono`}>
+                          {getDelayLabel(nowDelay)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="proxy-group-actions" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        className={`btn-secondary small ${isTestingGroup ? 'loading' : ''}`}
+                        onClick={() => testGroupDelay(group.name)}
+                        disabled={isTestingGroup}
+                        title="测速本组全部节点"
+                      >
+                        <Zap size={13} className={isTestingGroup ? 'spin-icon' : ''} />
+                        <span>{isTestingGroup ? '测速中...' : '全组测速'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn small"
+                        onClick={() => toggleCollapse(group.name)}
+                        aria-label="展开或折叠"
+                      >
+                        {isCollapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {!isCollapsed && (
                   <div

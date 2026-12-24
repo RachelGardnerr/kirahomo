@@ -1,6 +1,23 @@
-import type { ProxyProvider } from '../types/mihomo';
+import type { BackendProfile, MihomoVersion, ProxyProvider } from '../types/mihomo';
 
 // 格式化与二次元风格辅助函数
+
+// 将默认的「本地 Mihomo 内核」后端名称动态显示为当前实际运行的核心版本
+export function formatCoreDisplayLabel(
+  profile: BackendProfile,
+  version: MihomoVersion | null
+): string {
+  const rawVer = version?.version?.trim();
+  if (!rawVer) return profile.name;
+  const verLabel = /^mihomo\b/i.test(rawVer) ? rawVer : `Mihomo ${rawVer}`;
+  if (profile.isDemo) {
+    return `✨ ${verLabel} (演示)`;
+  }
+  if (profile.id === 'local-default' || profile.name.includes('本地 Mihomo 内核')) {
+    return `🏠 ${verLabel}`;
+  }
+  return `${profile.name} · ${rawVer}`;
+}
 
 export function isValidTimestamp(iso?: string): boolean {
   if (!iso) return false;

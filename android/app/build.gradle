@@ -1,0 +1,110 @@
+import groovy.json.JsonSlurper
+
+plugins {
+    id 'com.android.application'
+}
+
+def pkgFile = file('../../package.json')
+def appVerName = '1.5.0'
+if (pkgFile.exists()) {
+    def pkg = new JsonSlurper().parseText(pkgFile.text)
+    if (pkg.version) {
+        appVerName = pkg.version.toString()
+    }
+}
+def verParts = appVerName.tokenize('.').collect { it.isInteger() ? it.toInteger() : 0 }
+def appVerCode = (verParts.size() > 0 ? verParts[0] : 1) * 10000 +
+        (verParts.size() > 1 ? verParts[1] : 0) * 100 +
+        (verParts.size() > 2 ? verParts[2] : 0)
+
+// 若未通过环境变量传入签名证书，自动在 build 目录生成一个稳定的本地签名 keystore，确保产出的 APK 始终可直接安装
+def envKeystore = System.getenv('KIRAHOMO_KEYSTORE_PATH')
+def releaseKeystoreFile = envKeystore ? file(envKeystore) : file("${buildDir}/signing/kirahomo-release.jks")
+def releaseStorePass = System.getenv('KIRAHOMO_KEYSTORE_PASS') ?: 'kirahomo_starlight_2026'
+def releaseKeyAlias = System.getenv('KIRAHOMO_KEY_ALIAS') ?: 'kirahomo'
+def releaseKeyPass = System.getenv('KIRAHOMO_KEY_PASS') ?: releaseStorePass
+
+tasks.register('ensureReleaseKeystore') {
+    doLast {
+        if (!releaseKeystoreFile.exists()) {
+            releaseKeystoreFile.parentFile.mkdirs()
+            def keytoolCmd = [
+                    'keytool', '-genkeypair', '-v',
+                    '-keystore', releaseKeystoreFile.absolutePath,
+                    '-alias', releaseKeyAlias,
+                    '-keyalg', 'RSA',
+                    '-keysize', '2048',
+                    '-validity', '10000',
+                    '-storepass', releaseStorePass,
+                    '-keypass', releaseKeyPass,
+                    '-dname', 'CN=KiraHomo, OU=Starlight, O=KiraHomo, L=Tokyo, ST=Tokyo, C=JP'
+            ]
+            def proc = keytoolCmd.execute()
+            proc.waitFor()
+            if (proc.exitValue() != 0) {
+                throw new GradleException("生成签名证书失败: ${proc.err.text}")
+            }
+        }
+    }
+}
+
+tasks.register('syncWebAssets', Sync) {
+    from('../../dist')
+    into('src/main/assets/www')
+}
+
+android {
+    namespace 'com.kirahomo.panel'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.kirahomo.panel'
+        minSdk 24
+        targetSdk 35
+        versionCode appVerCode
+        versionName appVerName
+    }
+
+    signingConfigs {
+        release {
+            storeFile releaseKeystoreFile
+            storePassword releaseStorePass
+            keyAlias releaseKeyAlias
+            keyPassword releaseKeyPass
+            v1SigningEnabled true
+            v2SigningEnabled true
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            signingConfig signingConfigs.release
+        }
+        debug {
+            applicationIdSuffix '.debug'
+            versionNameSuffix '-debug'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    androidResources {
+        // 保留音频与媒体资产未压缩状态，便于极速加载与 Range 随机播放
+        noCompress += ['mp3', 'ogg', 'wav', 'm4a', 'woff2']
+    }
+}
+
+tasks.named('preBuild') {
+    dependsOn 'syncWebAssets'
+}
+
+afterEvaluate {
+    tasks.matching { it.name == 'validateSigningRelease' || it.name == 'packageRelease' }.configureEach {
+        dependsOn 'ensureReleaseKeystore'
+    }
+}

@@ -76,6 +76,8 @@ export const DEFAULT_SETTINGS: PanelSettings = {
   voicePitch: 1.22,
   voiceRate: 1.06,
   voiceVolume: 0.88,
+  customVoiceEnabled: false,
+  customVoiceUrls: {},
   glassOpacity: 0.66,
   backgroundBlur: 14,
   customWallpaper: '',
@@ -387,6 +389,8 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           pitch: cur.voicePitch,
           rate: cur.voiceRate,
           volume: cur.voiceVolume,
+          customVoiceEnabled: cur.customVoiceEnabled,
+          customVoiceUrls: cur.customVoiceUrls,
           onStart: () => setIsSpeaking(true),
           onEnd: () => setIsSpeaking(false),
         });
@@ -427,12 +431,40 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const testVoice = useCallback(() => {
-    if (!voiceEngine.isSupported()) {
-      notify('当前浏览器不支持 Web Speech 语音合成', 'warning');
-      return;
-    }
-    speakMascot('指挥官你好！我是星穹导航员 Kira，语音播报系统运行正常哦~ ✨', 'excited', true);
-  }, [notify, speakMascot]);
+    const cur = settingsRef.current;
+    const msg = '指挥官你好！我是星穹导航员 Kira，语音播报系统运行正常哦~ ✨';
+    setMascot((prev) => ({
+      mood: 'excited',
+      message: msg,
+      pulseCount: prev.pulseCount + 1,
+    }));
+    voiceEngine.speak(msg, {
+      enabled: true,
+      lang: cur.voiceLang,
+      pitch: cur.voicePitch,
+      rate: cur.voiceRate,
+      volume: cur.voiceVolume,
+      customVoiceEnabled: cur.customVoiceEnabled,
+      customVoiceUrls: cur.customVoiceUrls,
+      onStart: () => setIsSpeaking(true),
+      onEnd: () => setIsSpeaking(false),
+      onSource: (source) => {
+        if (source === 'custom') {
+          notify('正在播放你的自定义声音文件 🎵', 'success');
+        } else if (source === 'bundled-ja') {
+          notify('正在播放内置日语二次元萌音声线 (Nanami) 🇯🇵', 'success');
+        } else if (source === 'native-android') {
+          notify('已通过 Android 原生语音引擎播报 🔊', 'success');
+        } else if (source === 'online-tts') {
+          notify('系统缺少本地语音包，已自动启用云端语音播报 ☁️', 'info');
+        } else if (source === 'chime') {
+          notify('当前环境未检测到可用语音引擎，已触发星光提示音（可上传自定义声音文件）', 'warning');
+        } else if (source === 'none') {
+          notify('播放被浏览器静音策略拦截，请调大媒体音量后重试', 'warning');
+        }
+      },
+    });
+  }, [notify]);
 
   const appendTrafficPoint = useCallback((data: TrafficData) => {
     setTraffic(data);

@@ -14,6 +14,23 @@ export type ThemeId =
 
 export type MascotMode = 'live2d' | 'portrait';
 export type VoiceLang = 'zh' | 'ja';
+export type CustomVoiceSlot =
+  | 'default'
+  | 'switch'
+  | 'test'
+  | 'mode'
+  | 'sub'
+  | 'poke'
+  | 'clean'
+  | 'error';
+
+export interface CustomAudioMeta {
+  slot: CustomVoiceSlot;
+  name: string;
+  size: number;
+  mimeType: string;
+  updatedAt: string;
+}
 export type FontPreset = 'wenkai' | 'maru' | 'misans' | 'xiaowei' | 'custom';
 export type CoreSourceId = 'official' | 'liuran001' | 'custom';
 export type CoreChannel = 'auto' | 'release' | 'alpha';
@@ -209,6 +226,8 @@ export interface PanelSettings {
   voicePitch: number; // 0.8 - 1.6
   voiceRate: number; // 0.8 - 1.4
   voiceVolume: number; // 0.2 - 1.0
+  customVoiceEnabled: boolean;
+  customVoiceUrls: Partial<Record<CustomVoiceSlot, string>>;
   glassOpacity: number; // 0.35 - 0.92
   backgroundBlur: number; // 0 - 24 px
   customWallpaper: string; // dataURL 或 URL，为空则使用内置二次元场景

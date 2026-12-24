@@ -32,7 +32,7 @@ import { RulesPage } from './pages/RulesPage';
 import { SubscriptionsPage } from './pages/SubscriptionsPage';
 import { TopologyPage } from './pages/TopologyPage';
 import type { NavTab, ThemeId } from './types/mihomo';
-import { formatSpeed, isRealSubscriptionProvider } from './utils/format';
+import { formatCoreDisplayLabel, formatSpeed, isRealSubscriptionProvider } from './utils/format';
 
 const NAV_ITEMS: Array<{
   id: NavTab;
@@ -69,12 +69,13 @@ const THEME_CYCLE: ThemeId[] = [
   'cyber-berry',
 ];
 
-// 判断触摸起点是否在滑块、输入框或横向滚动容器内，避免误触发切页
+// 判断触摸起点是否在滑块、输入框、SVG 拓扑图或横向滚动容器内，避免误触发切页
+// 注意：SVG 内部元素属于 SVGElement 而非 HTMLElement，必须使用 Element 判断
 function shouldIgnoreSwipeTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
+  if (!(target instanceof Element)) return false;
   if (
     target.closest(
-      'input, select, textarea, .topology-svg-scroll, .table-scroll, .mobile-bottom-nav, .modal-panel, #oml2d-stage'
+      'input, select, textarea, .topology-page, .topology-canvas-card, .topology-svg-scroll, .table-scroll, .mobile-bottom-nav, .modal-panel, #oml2d-stage, [data-no-swipe="true"]'
     )
   ) {
     return true;
@@ -196,6 +197,8 @@ const PanelShell: React.FC = () => {
   // 手机端左右滑动切页手势监听
   const handleTouchStart = (e: React.TouchEvent<HTMLElement>) => {
     if (!(settings.swipeNavEnabled ?? true)) return;
+    // 拓扑图页面需要自由左右滑动与缩放浏览，禁止触发页面左右切页手势
+    if (activeTab === 'topology') return;
     if (window.innerWidth > 920 || e.touches.length !== 1) return;
     if (shouldIgnoreSwipeTarget(e.target)) return;
 
@@ -413,9 +416,17 @@ const PanelShell: React.FC = () => {
                 }`}
               />
               <div className="backend-switch-info">
-                <div className="backend-switch-name truncate">{activeProfile.name}</div>
+                <div className="backend-switch-name truncate">
+                  {formatCoreDisplayLabel(activeProfile, version)}
+                </div>
                 <div className="backend-switch-ver mono">
-                  {version?.version || (connectionStatus === 'error' ? '未连接' : '连接中...')}
+                  {activeProfile.isDemo
+                    ? 'Demo Engine'
+                    : connectionStatus === 'connected'
+                    ? `${activeProfile.host}:${activeProfile.port}`
+                    : connectionStatus === 'error'
+                    ? '未连接'
+                    : '连接中...'}
                 </div>
               </div>
               <Server size={15} />

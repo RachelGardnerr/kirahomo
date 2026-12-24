@@ -1,4 +1,4 @@
-name: Build & Deploy Mihomo UI (gh-pages & Release)
+name: Build & Deploy Mihomo UI (gh-pages, Release & Android APK)
 
 on:
   push:
@@ -44,9 +44,25 @@ jobs:
           force_orphan: true
           commit_message: "部署: 自动构建 KiraHomo 静态面板产物供 Mihomo 远程拉取"
 
-      - name: Publish GitHub Release asset (dist.zip)
+      - name: Setup Java 21 for Android APK build
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Build & sign Android APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          chmod +x android/build-apk.sh
+          ./android/build-apk.sh "KiraHomo-${GITHUB_REF_NAME}.apk"
+          rm -f "KiraHomo-${GITHUB_REF_NAME}.apk.idsig"
+
+      - name: Publish GitHub Release assets (dist.zip & Android APK)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist.zip
+          files: |
+            dist.zip
+            KiraHomo-*.apk
           generate_release_notes: true
