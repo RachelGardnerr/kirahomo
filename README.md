@@ -7,6 +7,7 @@
 **二次元风格 Mihomo (Clash.Meta) Web 控制面板**
 
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-%E5%9C%A8%E7%BA%BF%E9%A2%84%E8%A7%88-ff4d9d?style=for-the-badge&logo=githubpages&logoColor=white)](https://rachelgardnerr.github.io/kirahomo/)
+[![Latest Release](https://img.shields.io/github/v/release/RachelGardnerr/kirahomo?style=for-the-badge&color=38bdf8&label=Release)](https://github.com/RachelGardnerr/kirahomo/releases/latest)
 [![AI Generated](https://img.shields.io/badge/AI%20Generated-Antigravity-a78bfa?style=for-the-badge&logo=sparkles&logoColor=white)](#-ai-生成声明)
 [![React 19](https://img.shields.io/badge/React-19-38bdf8?style=for-the-badge&logo=react&logoColor=white)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-60a5fa?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -65,7 +66,7 @@
 
 ## 🚀 在 Mihomo 中远程拉取（推荐）
 
-本仓库配置了 GitHub Actions 自动构建工作流（`.github/workflows/deploy.yml`），会将生产环境静态编译产物自动发布至 **`gh-pages` 分支**，供 Mihomo 通过 `external-ui-url` 直接远程拉取并解压使用。
+本仓库同时通过 **GitHub Releases (`dist.zip`)** 与 **`gh-pages` 分支** 自动分发已编译好的静态面板产物，供 Mihomo 通过 `external-ui-url` 直接远程拉取并解压使用。
 
 在你的 Mihomo `config.yaml` 中添加以下配置：
 
@@ -74,16 +75,20 @@
 external-controller: 0.0.0.0:9090
 secret: "your-strong-secret"
 
-# 远程拉取 KiraHomo 二次元面板
+# 方式一（推荐）：拉取 GitHub Releases 最新稳定构建包 dist.zip
 external-ui: ui
 external-ui-name: kirahomo
-external-ui-url: "https://github.com/RachelGardnerr/kirahomo/archive/refs/heads/gh-pages.zip"
+external-ui-url: "https://github.com/RachelGardnerr/kirahomo/releases/latest/download/dist.zip"
+
+# 方式二：拉取随 main 实时构建的 gh-pages 分支压缩包
+# external-ui-url: "https://github.com/RachelGardnerr/kirahomo/archive/refs/heads/gh-pages.zip"
 ```
 
 > **提示**：
-> - 务必使用 **`gh-pages.zip`**（已编译的静态产物分支），不要直接填写 `main.zip`（源码分支）。
-> - 如果服务器直连 GitHub 较慢，可在 `external-ui-url` 前加上你信任的 GitHub 下载加速前缀（例如 `https://ghfast.top/https://github.com/RachelGardnerr/kirahomo/archive/refs/heads/gh-pages.zip`）。
-> - 在线预览（GitHub Pages，开启后即可直接访问体验演示模式）：`https://rachelgardnerr.github.io/kirahomo/`
+> - 推荐使用 **`releases/latest/download/dist.zip`** 或 **`gh-pages.zip`**（已编译静态产物），不要填写 `main.zip`（源码分支）。
+> - 在面板「内核与主题 → 更新 KiraHomo 面板」中支持调用 Mihomo 原生 `POST /upgrade/ui` 一键热更新。
+> - 如果服务器直连 GitHub 较慢，可在 `external-ui-url` 前加上你信任的 GitHub 下载加速前缀（例如 `https://ghfast.top/https://github.com/RachelGardnerr/kirahomo/releases/latest/download/dist.zip`）。
+> - 在线预览（GitHub Pages）：`https://rachelgardnerr.github.io/kirahomo/`
 > - 启动或重启 Mihomo 后，浏览器访问 `http://127.0.0.1:9090/ui/kirahomo/`（若未设置 `external-ui-name` 则访问 `http://127.0.0.1:9090/ui/`）即可打开面板。
 > - 也支持通过 URL 参数自动填入后端连接信息：
 >   `http://127.0.0.1:9090/ui/kirahomo/?host=127.0.0.1&port=9090&secret=your-strong-secret`

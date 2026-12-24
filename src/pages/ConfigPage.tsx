@@ -81,7 +81,8 @@ const THEME_PRESETS: Array<{
 ];
 
 const PANEL_REPO = 'RachelGardnerr/kirahomo';
-const PANEL_UI_ZIP_URL = `https://github.com/${PANEL_REPO}/archive/refs/heads/gh-pages.zip`;
+const PANEL_RELEASE_ZIP_URL = `https://github.com/${PANEL_REPO}/releases/latest/download/dist.zip`;
+const PANEL_GHPAGES_ZIP_URL = `https://github.com/${PANEL_REPO}/archive/refs/heads/gh-pages.zip`;
 
 function formatBuildTime(iso?: string): string {
   if (!iso) return '未知';
@@ -122,6 +123,7 @@ export const ConfigPage: React.FC = () => {
   const [upgradingPanel, setUpgradingPanel] = useState(false);
   const [panelUpgradedReady, setPanelUpgradedReady] = useState(false);
   const [remotePanelInfo, setRemotePanelInfo] = useState<{
+    tag?: string;
     sha: string;
     date: string;
     hasUpdate: boolean;
@@ -134,27 +136,57 @@ export const ConfigPage: React.FC = () => {
   const handleCheckPanelUpdate = async () => {
     setCheckingPanel(true);
     try {
-      const res = await fetch(`https://api.github.com/repos/${PANEL_REPO}/commits/gh-pages`, {
-        headers: { Accept: 'application/vnd.github+json' },
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as {
-        sha?: string;
-        commit?: { committer?: { date?: string }; author?: { date?: string } };
-      };
-      const remoteDate = data.commit?.committer?.date || data.commit?.author?.date || '';
-      const shortSha = (data.sha || '').slice(0, 7) || 'latest';
+      const [releaseRes, commitRes] = await Promise.allSettled([
+        fetch(`https://api.github.com/repos/${PANEL_REPO}/releases/latest`, {
+          headers: { Accept: 'application/vnd.github+json' },
+        }),
+        fetch(`https://api.github.com/repos/${PANEL_REPO}/commits/gh-pages`, {
+          headers: { Accept: 'application/vnd.github+json' },
+        }),
+      ]);
+
+      let latestTag = '';
+      let remoteDate = '';
+      let shortSha = 'latest';
+
+      if (releaseRes.status === 'fulfilled' && releaseRes.value.ok) {
+        const rel = (await releaseRes.value.json()) as {
+          tag_name?: string;
+          published_at?: string;
+        };
+        latestTag = rel.tag_name || '';
+        remoteDate = rel.published_at || '';
+      }
+
+      if (commitRes.status === 'fulfilled' && commitRes.value.ok) {
+        const data = (await commitRes.value.json()) as {
+          sha?: string;
+          commit?: { committer?: { date?: string }; author?: { date?: string } };
+        };
+        shortSha = (data.sha || '').slice(0, 7) || 'latest';
+        const ghDate = data.commit?.committer?.date || data.commit?.author?.date || '';
+        if (!remoteDate || (ghDate && new Date(ghDate).getTime() > new Date(remoteDate).getTime())) {
+          remoteDate = ghDate;
+        }
+      }
+
+      if (!latestTag && !remoteDate) {
+        throw new Error('未能获取到远程版本信息');
+      }
+
       const localTs = currentBuildTime ? new Date(currentBuildTime).getTime() : 0;
       const remoteTs = remoteDate ? new Date(remoteDate).getTime() : 0;
-      // 远程构建时间晚于本地构建时间 3 分钟以上则判定为存在新版本
-      const hasUpdate = Boolean(remoteTs && localTs && remoteTs - localTs > 180_000);
+      const normalizedRemoteTag = latestTag.replace(/^v/i, '');
+      const hasNewerTag = Boolean(normalizedRemoteTag && normalizedRemoteTag !== currentVersion);
+      const hasNewerBuild = Boolean(remoteTs && localTs && remoteTs - localTs > 180_000);
+      const hasUpdate = hasNewerTag || hasNewerBuild;
 
-      setRemotePanelInfo({ sha: shortSha, date: remoteDate, hasUpdate });
+      setRemotePanelInfo({ tag: latestTag || undefined, sha: shortSha, date: remoteDate, hasUpdate });
       if (hasUpdate) {
-        notify(`发现新版本面板构建 (${shortSha})，可点击「立即更新面板」`, 'info');
+        notify(`发现新版本 (${latestTag || shortSha})，可点击「立即更新面板」`, 'info');
         speakMascot('检测到星穹观测站有新版本发布啦！点击更新面板立刻同步吧~ ✨', 'excited');
       } else {
-        notify('当前 KiraHomo 面板已是最新版本 ✨', 'success');
+        notify(`当前 KiraHomo 面板 (v${currentVersion}) 已是最新版本 ✨`, 'success');
         speakMascot('检查完毕！指挥官正在使用的就是最新版本的面板哦~ 🌸', 'happy');
       }
     } catch (err) {
@@ -185,10 +217,15 @@ export const ConfigPage: React.FC = () => {
   };
 
   const handleCopyExternalUiConfig = async () => {
-    const snippet = `external-ui: ui\nexternal-ui-name: kirahomo\nexternal-ui-url: "${PANEL_UI_ZIP_URL}"`;
+    const snippet = [
+      'external-ui: ui',
+      'external-ui-name: kirahomo',
+      `external-ui-url: "${PANEL_RELEASE_ZIP_URL}"`,
+      `# 备用 gh-pages 实时构建地址: "${PANEL_GHPAGES_ZIP_URL}"`,
+    ].join('\n');
     try {
       await navigator.clipboard.writeText(snippet);
-      notify('已复制 Mihomo 远程拉取配置到剪贴板', 'success');
+      notify('已复制 Releases 远程拉取配置到剪贴板', 'success');
     } catch {
       notify('复制失败，请手动复制配置链接', 'warning');
     }
@@ -566,7 +603,9 @@ export const ConfigPage: React.FC = () => {
               </div>
               {remotePanelInfo && !remotePanelInfo.error && (
                 <div className="update-meta-row">
-                  <span>GitHub 最新产物 ({remotePanelInfo.sha})</span>
+                  <span>
+                    GitHub 最新版本 ({remotePanelInfo.tag || remotePanelInfo.sha})
+                  </span>
                   <div className="update-status-inline">
                     <strong className="mono">{formatBuildTime(remotePanelInfo.date)}</strong>
                     {remotePanelInfo.hasUpdate ? (
@@ -633,13 +672,13 @@ export const ConfigPage: React.FC = () => {
               </button>
 
               <a
-                href={`https://github.com/${PANEL_REPO}`}
+                href={`https://github.com/${PANEL_REPO}/releases`}
                 target="_blank"
                 rel="noreferrer"
                 className="btn-secondary"
                 style={{ textDecoration: 'none' }}
               >
-                <ExternalLink size={14} /> GitHub 仓库
+                <ExternalLink size={14} /> GitHub Releases
               </a>
             </div>
           </section>
