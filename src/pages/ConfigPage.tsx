@@ -544,6 +544,21 @@ export const ConfigPage: React.FC = () => {
 
               <div className="setting-row">
                 <div>
+                  <div className="setting-title">手机端左右滑动切换页面</div>
+                  <div className="setting-desc">在手机屏幕左右轻滑即可切换导航页，自动避让滑块与拓扑图拖动</div>
+                </div>
+                <label className="anime-switch">
+                  <input
+                    type="checkbox"
+                    checked={settings.swipeNavEnabled ?? true}
+                    onChange={(e) => updateSettings({ swipeNavEnabled: e.target.checked })}
+                  />
+                  <span className="switch-slider" />
+                </label>
+              </div>
+
+              <div className="setting-row">
+                <div>
                   <div className="setting-title">显示右下角 Live2D 看板娘</div>
                   <div className="setting-desc">关闭后可在设置中随时重新唤出</div>
                 </div>

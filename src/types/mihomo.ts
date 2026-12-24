@@ -198,6 +198,7 @@ export interface PanelSettings {
   customAvatar: string; // dataURL 或 URL，为空则使用内置看板娘
   mascotName: string;
   compactProxyCards: boolean;
+  swipeNavEnabled: boolean;
   autoRefreshInterval: number; // ms
 }
 

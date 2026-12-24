@@ -3724,6 +3724,67 @@ select {
   font-size: 13.5px;
 }
 
+/* 手机端滑动切页转场与边缘浮标 */
+.page-swipe-stage {
+  will-change: transform, opacity;
+  transition: transform 0.18s ease-out;
+}
+
+.page-swipe-stage.slide-in-left {
+  animation: pageSlideInLeft 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.page-swipe-stage.slide-in-right {
+  animation: pageSlideInRight 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes pageSlideInLeft {
+  from {
+    opacity: 0.45;
+    transform: translate3d(26px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pageSlideInRight {
+  from {
+    opacity: 0.45;
+    transform: translate3d(-26px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.swipe-hint-pill {
+  position: fixed;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 65;
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--bg-glass-strong);
+  border-color: var(--accent-pink);
+  box-shadow: 0 8px 24px rgba(255, 126, 182, 0.28);
+  pointer-events: none;
+  animation: fadeIn 0.14s ease;
+}
+
+.swipe-hint-pill.prev {
+  left: 14px;
+}
+
+.swipe-hint-pill.next {
+  right: 14px;
+}
+
 /* 桌面/手机视图切换 */
 .mobile-cards-only {
   display: none;

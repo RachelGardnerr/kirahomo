@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   ArrowDown,
@@ -69,6 +69,19 @@ const THEME_CYCLE: ThemeId[] = [
   'cyber-berry',
 ];
 
+// 判断触摸起点是否在滑块、输入框或横向滚动容器内，避免误触发切页
+function shouldIgnoreSwipeTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (
+    target.closest(
+      'input, select, textarea, .topology-svg-scroll, .table-scroll, .mobile-bottom-nav, .modal-panel, #oml2d-stage'
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
 const PanelShell: React.FC = () => {
   const {
     activeProfile,
@@ -87,10 +100,126 @@ const PanelShell: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [backendModalOpen, setBackendModalOpen] = useState(false);
+  const [slideDir, setSlideDir] = useState<'none' | 'left' | 'right'>('none');
+  const [swipeOffset, setSwipeOffset] = useState(0);
+  const [swipeHint, setSwipeHint] = useState<{ dir: 'prev' | 'next'; label: string } | null>(null);
+
+  const mobileNavRefs = useRef<Partial<Record<NavTab, HTMLButtonElement | null>>>({});
+  const touchRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    locked: 'none' | 'horizontal' | 'vertical';
+  }>({ active: false, startX: 0, startY: 0, locked: 'none' });
 
   const realSubsCount = Object.values(proxyProviders).filter((p) =>
     isRealSubscriptionProvider(p)
   ).length;
+
+  const navigateTo = useCallback(
+    (nextTab: NavTab, forcedDir?: 'left' | 'right') => {
+      if (nextTab === activeTab) return;
+      const curIdx = NAV_ITEMS.findIndex((n) => n.id === activeTab);
+      const nextIdx = NAV_ITEMS.findIndex((n) => n.id === nextTab);
+      const dir = forcedDir || (nextIdx > curIdx ? 'left' : 'right');
+      setSlideDir(dir);
+      setActiveTab(nextTab);
+      if (window.innerWidth <= 920) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    [activeTab]
+  );
+
+  // 切换页面时让手机端底部导航自动将当前激活按钮平滑滚动至居中
+  useEffect(() => {
+    const btn = mobileNavRefs.current[activeTab];
+    if (btn && window.innerWidth <= 920) {
+      btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  }, [activeTab]);
+
+  // 手机端左右滑动切页手势监听
+  const handleTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    if (!(settings.swipeNavEnabled ?? true)) return;
+    if (window.innerWidth > 920 || e.touches.length !== 1) return;
+    if (shouldIgnoreSwipeTarget(e.target)) return;
+
+    touchRef.current = {
+      active: true,
+      startX: e.touches[0].clientX,
+      startY: e.touches[0].clientY,
+      locked: 'none',
+    };
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLElement>) => {
+    const state = touchRef.current;
+    if (!state.active || e.touches.length !== 1) return;
+
+    const dx = e.touches[0].clientX - state.startX;
+    const dy = e.touches[0].clientY - state.startY;
+
+    if (state.locked === 'none') {
+      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+      // 只有明显横向滑动才锁定为切页手势，确保上下阅读流畅无误触
+      if (Math.abs(dx) > Math.abs(dy) * 1.35) {
+        state.locked = 'horizontal';
+      } else {
+        state.locked = 'vertical';
+        state.active = false;
+        return;
+      }
+    }
+
+    if (state.locked === 'horizontal') {
+      const curIdx = NAV_ITEMS.findIndex((n) => n.id === activeTab);
+      const canPrev = curIdx > 0;
+      const canNext = curIdx < NAV_ITEMS.length - 1;
+
+      if ((dx > 0 && !canPrev) || (dx < 0 && !canNext)) {
+        // 到达首尾边界时给极轻的弹性阻尼
+        setSwipeOffset(Math.max(-14, Math.min(14, dx * 0.14)));
+        setSwipeHint(null);
+        return;
+      }
+
+      const damped = Math.max(-42, Math.min(42, dx * 0.32));
+      setSwipeOffset(damped);
+
+      if (Math.abs(dx) >= 34) {
+        if (dx < 0 && canNext) {
+          setSwipeHint({ dir: 'next', label: NAV_ITEMS[curIdx + 1].label });
+        } else if (dx > 0 && canPrev) {
+          setSwipeHint({ dir: 'prev', label: NAV_ITEMS[curIdx - 1].label });
+        }
+      } else {
+        setSwipeHint(null);
+      }
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
+    const state = touchRef.current;
+    if (!state.active) return;
+
+    const endX = e.changedTouches[0]?.clientX ?? state.startX;
+    const dx = endX - state.startX;
+    const wasHorizontal = state.locked === 'horizontal';
+
+    touchRef.current = { active: false, startX: 0, startY: 0, locked: 'none' };
+    setSwipeOffset(0);
+    setSwipeHint(null);
+
+    if (!wasHorizontal || Math.abs(dx) < 56) return;
+
+    const curIdx = NAV_ITEMS.findIndex((n) => n.id === activeTab);
+    if (dx < -56 && curIdx < NAV_ITEMS.length - 1) {
+      navigateTo(NAV_ITEMS[curIdx + 1].id, 'left');
+    } else if (dx > 56 && curIdx > 0) {
+      navigateTo(NAV_ITEMS[curIdx - 1].id, 'right');
+    }
+  };
 
   const themeInfo = THEME_META[settings.theme] || THEME_META.starlight;
   const wallpaperUrl = settings.customWallpaper || themeInfo.wallpaper;
@@ -166,7 +295,7 @@ const PanelShell: React.FC = () => {
                   key={item.id}
                   type="button"
                   className={`nav-item ${isActive ? 'active' : ''}`}
-                  onClick={() => setActiveTab(item.id)}
+                  onClick={() => navigateTo(item.id)}
                 >
                   <span className="nav-icon">
                     <Icon size={18} />
@@ -293,30 +422,62 @@ const PanelShell: React.FC = () => {
             </div>
           )}
 
-          {/* 页面内容容器 */}
-          <main className="main-content">
-            {activeTab === 'overview' && <OverviewPage onNavigate={setActiveTab} />}
-            {activeTab === 'proxies' && <ProxiesPage onNavigate={setActiveTab} />}
-            {activeTab === 'topology' && <TopologyPage />}
-            {activeTab === 'subscriptions' && <SubscriptionsPage />}
-            {activeTab === 'connections' && <ConnectionsPage />}
-            {activeTab === 'rules' && <RulesPage />}
-            {activeTab === 'logs' && <LogsPage />}
-            {activeTab === 'config' && <ConfigPage />}
+          {/* 页面内容容器（支持手机端左右滑动切页与平滑方向转场） */}
+          <main
+            className="main-content"
+            onTouchStart={handleTouchStart}
+            onTouchMove={handleTouchMove}
+            onTouchEnd={handleTouchEnd}
+            onTouchCancel={handleTouchEnd}
+          >
+            <div
+              key={activeTab}
+              className={`page-swipe-stage ${
+                slideDir === 'left'
+                  ? 'slide-in-left'
+                  : slideDir === 'right'
+                  ? 'slide-in-right'
+                  : ''
+              }`}
+              style={
+                swipeOffset !== 0
+                  ? { transform: `translate3d(${swipeOffset}px, 0, 0)`, transition: 'none' }
+                  : undefined
+              }
+            >
+              {activeTab === 'overview' && <OverviewPage onNavigate={navigateTo} />}
+              {activeTab === 'proxies' && <ProxiesPage onNavigate={navigateTo} />}
+              {activeTab === 'topology' && <TopologyPage />}
+              {activeTab === 'subscriptions' && <SubscriptionsPage />}
+              {activeTab === 'connections' && <ConnectionsPage />}
+              {activeTab === 'rules' && <RulesPage />}
+              {activeTab === 'logs' && <LogsPage />}
+              {activeTab === 'config' && <ConfigPage />}
+            </div>
           </main>
         </div>
       </div>
 
-      {/* 移动端底部导航栏（支持 8 项顺滑横向滚动与安全区适配） */}
+      {/* 手机端滑动切页方向浮标提示 */}
+      {swipeHint && (
+        <div className={`swipe-hint-pill glass-card ${swipeHint.dir}`}>
+          {swipeHint.dir === 'prev' ? `← ${swipeHint.label}` : `${swipeHint.label} →`}
+        </div>
+      )}
+
+      {/* 移动端底部导航栏（支持 8 项顺滑横向滚动、安全区适配与切页自动居中） */}
       <nav className="mobile-bottom-nav glass-card" aria-label="移动端导航">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           return (
             <button
               key={item.id}
+              ref={(el) => {
+                mobileNavRefs.current[item.id] = el;
+              }}
               type="button"
               className={`mobile-nav-btn ${activeTab === item.id ? 'active' : ''}`}
-              onClick={() => setActiveTab(item.id)}
+              onClick={() => navigateTo(item.id)}
             >
               <Icon size={17} />
               <span>{item.shortLabel}</span>
@@ -325,7 +486,7 @@ const PanelShell: React.FC = () => {
         })}
       </nav>
 
-      {/* Live2D 看板娘浮动组件、Toast 与后端管理弹窗 */}
+      {/* 双擎看板娘浮动组件、Toast 与后端管理弹窗 */}
       <MascotCompanion />
       <ToastStack />
       <BackendModal open={backendModalOpen} onClose={() => setBackendModalOpen(false)} />

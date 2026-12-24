@@ -34,4 +34,4 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./dist
           force_orphan: true
-          commit_message: "chore(deploy): build KiraHomo static UI for Mihomo external-ui-url"
+          commit_message: "部署: 自动构建 KiraHomo 静态面板产物供 Mihomo 远程拉取"

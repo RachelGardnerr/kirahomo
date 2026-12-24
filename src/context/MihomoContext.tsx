@@ -78,6 +78,7 @@ export const DEFAULT_SETTINGS: PanelSettings = {
   customAvatar: '',
   mascotName: 'Kira · 星穹导航员',
   compactProxyCards: false,
+  swipeNavEnabled: true,
   autoRefreshInterval: 1000,
 };
 
