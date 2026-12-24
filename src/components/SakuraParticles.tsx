@@ -6,7 +6,9 @@ interface SakuraParticlesProps {
   enabled: boolean;
 }
 
-interface Petal {
+type ParticleKind = 'petal' | 'star' | 'diamond' | 'bubble' | 'note' | 'leaf';
+
+interface Particle {
   x: number;
   y: number;
   size: number;
@@ -15,12 +17,12 @@ interface Petal {
   angle: number;
   spin: number;
   opacity: number;
-  kind: 'petal' | 'star';
+  kind: ParticleKind;
   twinklePhase: number;
   color: string;
 }
 
-// 轻量高性能 Canvas 二次元飘落樱花 + 闪烁星尘特效
+// 轻量高性能 Canvas 二次元主题专属粒子特效（支持全部 6 套主题）
 export const SakuraParticles: React.FC<SakuraParticlesProps> = ({ theme, enabled }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -41,69 +43,129 @@ export const SakuraParticles: React.FC<SakuraParticlesProps> = ({ theme, enabled
     };
     window.addEventListener('resize', onResize);
 
-    const paletteByTheme: Record<ThemeId, string[]> = {
-      starlight: ['#ffb3d9', '#ffcce6', '#bae6fd', '#ddd6fe', '#ffffff'],
-      sakura: ['#ff8fb8', '#ffb3d1', '#ffd6e7', '#fda4af', '#fff1f5'],
-      'cyber-berry': ['#ff5ca8', '#38bdf8', '#c084fc', '#f472b6', '#67e8f9'],
+    const configByTheme: Record<
+      ThemeId,
+      { colors: string[]; kinds: ParticleKind[]; upward?: boolean }
+    > = {
+      starlight: {
+        colors: ['#ffb3d9', '#ffcce6', '#bae6fd', '#ddd6fe', '#ffffff'],
+        kinds: ['petal', 'star'],
+      },
+      sakura: {
+        colors: ['#ff8fb8', '#ffb3d1', '#ffd6e7', '#fda4af', '#fff1f5'],
+        kinds: ['petal'],
+      },
+      'cyber-berry': {
+        colors: ['#ff5ca8', '#38bdf8', '#c084fc', '#f472b6', '#67e8f9'],
+        kinds: ['star', 'diamond'],
+      },
+      'miku-breeze': {
+        colors: ['#06b6d4', '#14b8a6', '#38bdf8', '#2dd4bf', '#ffffff'],
+        kinds: ['bubble', 'note'],
+        upward: true,
+      },
+      'sunset-vermilion': {
+        colors: ['#fde047', '#fdba74', '#fb7185', '#f472b6', '#fff7ed'],
+        kinds: ['petal', 'star'],
+      },
+      'matcha-kyoto': {
+        colors: ['#22c55e', '#4ade80', '#84cc16', '#facc15', '#86efac'],
+        kinds: ['leaf', 'star'],
+      },
     };
 
-    const colors = paletteByTheme[theme];
+    const themeCfg = configByTheme[theme] || configByTheme.starlight;
     const count = 34;
 
-    const createParticle = (initialY?: number): Petal => {
-      const isStar = theme !== 'sakura' && Math.random() > 0.52;
+    const createParticle = (initialY?: number): Particle => {
+      const kind = themeCfg.kinds[Math.floor(Math.random() * themeCfg.kinds.length)];
+      const isUp = Boolean(themeCfg.upward);
+      const y =
+        initialY ??
+        (isUp ? height + 20 + Math.random() * 100 : -20 - Math.random() * 120);
       return {
         x: Math.random() * width,
-        y: initialY ?? -20 - Math.random() * 120,
-        size: isStar ? 2.5 + Math.random() * 4.5 : 5 + Math.random() * 7,
-        speedY: isStar ? 0.18 + Math.random() * 0.35 : 0.45 + Math.random() * 0.85,
-        speedX: isStar ? (Math.random() - 0.5) * 0.2 : -0.35 + Math.random() * 0.9,
+        y,
+        size:
+          kind === 'star' || kind === 'diamond'
+            ? 3 + Math.random() * 4.5
+            : kind === 'note'
+            ? 12 + Math.random() * 7
+            : 5 + Math.random() * 7,
+        speedY: isUp
+          ? -(0.4 + Math.random() * 0.7)
+          : kind === 'star'
+          ? 0.2 + Math.random() * 0.35
+          : 0.45 + Math.random() * 0.85,
+        speedX: kind === 'star' ? (Math.random() - 0.5) * 0.2 : -0.35 + Math.random() * 0.9,
         angle: Math.random() * Math.PI * 2,
         spin: (Math.random() - 0.5) * 0.025,
-        opacity: isStar ? 0.35 + Math.random() * 0.55 : 0.4 + Math.random() * 0.45,
-        kind: isStar ? 'star' : 'petal',
+        opacity: 0.36 + Math.random() * 0.48,
+        kind,
         twinklePhase: Math.random() * Math.PI * 2,
-        color: colors[Math.floor(Math.random() * colors.length)],
+        color: themeCfg.colors[Math.floor(Math.random() * themeCfg.colors.length)],
       };
     };
 
-    const particles: Petal[] = Array.from({ length: count }, () =>
+    const particles: Particle[] = Array.from({ length: count }, () =>
       createParticle(Math.random() * height)
     );
 
-    const drawPetal = (p: Petal) => {
+    const drawParticle = (p: Particle) => {
+      const twinkle = 0.55 + 0.45 * Math.sin(p.twinklePhase);
       ctx.save();
       ctx.translate(p.x, p.y);
-      ctx.rotate(p.angle);
-      ctx.globalAlpha = p.opacity;
+      ctx.rotate(p.kind === 'note' || p.kind === 'bubble' ? 0 : p.angle);
+      ctx.globalAlpha = p.kind === 'star' ? p.opacity * twinkle : p.opacity;
       ctx.fillStyle = p.color;
-      ctx.beginPath();
-      // 精致樱花瓣曲线
-      ctx.moveTo(0, -p.size);
-      ctx.bezierCurveTo(p.size * 0.8, -p.size * 0.55, p.size * 0.85, p.size * 0.65, 0, p.size);
-      ctx.bezierCurveTo(-p.size * 0.85, p.size * 0.65, -p.size * 0.8, -p.size * 0.55, 0, -p.size);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    };
+      ctx.strokeStyle = p.color;
 
-    const drawStar = (p: Petal) => {
-      const twinkle = 0.45 + 0.55 * Math.sin(p.twinklePhase);
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.angle);
-      ctx.globalAlpha = p.opacity * twinkle;
-      ctx.fillStyle = p.color;
-      const r = p.size;
-      ctx.beginPath();
-      // 四角星芒
-      ctx.moveTo(0, -r * 1.4);
-      ctx.quadraticCurveTo(r * 0.25, -r * 0.25, r * 1.4, 0);
-      ctx.quadraticCurveTo(r * 0.25, r * 0.25, 0, r * 1.4);
-      ctx.quadraticCurveTo(-r * 0.25, r * 0.25, -r * 1.4, 0);
-      ctx.quadraticCurveTo(-r * 0.25, -r * 0.25, 0, -r * 1.4);
-      ctx.closePath();
-      ctx.fill();
+      if (p.kind === 'petal') {
+        ctx.beginPath();
+        ctx.moveTo(0, -p.size);
+        ctx.bezierCurveTo(p.size * 0.8, -p.size * 0.55, p.size * 0.85, p.size * 0.65, 0, p.size);
+        ctx.bezierCurveTo(-p.size * 0.85, p.size * 0.65, -p.size * 0.8, -p.size * 0.55, 0, -p.size);
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.kind === 'leaf') {
+        ctx.beginPath();
+        ctx.moveTo(0, -p.size * 1.45);
+        ctx.quadraticCurveTo(p.size * 0.65, 0, 0, p.size * 1.45);
+        ctx.quadraticCurveTo(-p.size * 0.65, 0, 0, -p.size * 1.45);
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.kind === 'star') {
+        const r = p.size;
+        ctx.beginPath();
+        ctx.moveTo(0, -r * 1.4);
+        ctx.quadraticCurveTo(r * 0.25, -r * 0.25, r * 1.4, 0);
+        ctx.quadraticCurveTo(r * 0.25, r * 0.25, 0, r * 1.4);
+        ctx.quadraticCurveTo(-r * 0.25, r * 0.25, -r * 1.4, 0);
+        ctx.quadraticCurveTo(-r * 0.25, -r * 0.25, 0, -r * 1.4);
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.kind === 'diamond') {
+        const r = p.size * 1.15;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(0, -r);
+        ctx.lineTo(r * 0.75, 0);
+        ctx.lineTo(0, r);
+        ctx.lineTo(-r * 0.75, 0);
+        ctx.closePath();
+        ctx.stroke();
+      } else if (p.kind === 'bubble') {
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = p.opacity * 0.35;
+        ctx.fill();
+      } else if (p.kind === 'note') {
+        ctx.font = `700 ${Math.round(p.size)}px sans-serif`;
+        ctx.fillText(p.twinklePhase % 2 > 1 ? '♪' : '♫', 0, 0);
+      }
+
       ctx.restore();
     };
 
@@ -116,15 +178,14 @@ export const SakuraParticles: React.FC<SakuraParticlesProps> = ({ theme, enabled
         p.angle += p.spin;
         p.twinklePhase += 0.035;
 
-        if (p.y > height + 30 || p.x > width + 40 || p.x < -40) {
+        const outOfBounds = themeCfg.upward
+          ? p.y < -35 || p.x > width + 40 || p.x < -40
+          : p.y > height + 30 || p.x > width + 40 || p.x < -40;
+
+        if (outOfBounds) {
           particles[i] = createParticle();
         }
-
-        if (p.kind === 'star') {
-          drawStar(p);
-        } else {
-          drawPetal(p);
-        }
+        drawParticle(p);
       }
       animId = window.requestAnimationFrame(render);
     };

@@ -4,7 +4,16 @@ export type ProxyMode = 'rule' | 'global' | 'direct';
 
 export type LogLevel = 'debug' | 'info' | 'warning' | 'error' | 'silent';
 
-export type ThemeId = 'starlight' | 'sakura' | 'cyber-berry';
+export type ThemeId =
+  | 'starlight'
+  | 'sakura'
+  | 'cyber-berry'
+  | 'miku-breeze'
+  | 'sunset-vermilion'
+  | 'matcha-kyoto';
+
+export type MascotMode = 'live2d' | 'portrait';
+export type VoiceLang = 'zh' | 'ja';
 
 export interface BackendProfile {
   id: string;
@@ -174,6 +183,12 @@ export interface PanelSettings {
   latencyTimeout: number;
   showParticles: boolean;
   showMascot: boolean;
+  mascotMode: MascotMode;
+  voiceEnabled: boolean;
+  voiceLang: VoiceLang;
+  voicePitch: number; // 0.8 - 1.6
+  voiceRate: number; // 0.8 - 1.4
+  voiceVolume: number; // 0.2 - 1.0
   glassOpacity: number; // 0.35 - 0.92
   backgroundBlur: number; // 0 - 24 px
   customWallpaper: string; // dataURL 或 URL，为空则使用内置二次元场景
@@ -188,6 +203,7 @@ export type MascotMood = 'happy' | 'excited' | 'calm' | 'alert' | 'sleepy' | 'te
 export type NavTab =
   | 'overview'
   | 'proxies'
+  | 'topology'
   | 'subscriptions'
   | 'connections'
   | 'rules'

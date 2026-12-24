@@ -10,10 +10,11 @@ import {
   Sparkles,
   Upload,
   UserCircle2,
+  Volume2,
   X,
 } from 'lucide-react';
 import { useMihomo } from '../context/MihomoContext';
-import type { LogLevel, ProxyMode, ThemeId } from '../types/mihomo';
+import type { LogLevel, MascotMode, ProxyMode, ThemeId, VoiceLang } from '../types/mihomo';
 
 const THEME_PRESETS: Array<{
   id: ThemeId;
@@ -25,21 +26,42 @@ const THEME_PRESETS: Array<{
   {
     id: 'starlight',
     name: '🌌 星夜观测站',
-    subtitle: '深靛星穹 × 樱粉星光玻璃拟态',
+    subtitle: '深靛星穹 × 樱粉星光玻璃',
     swatches: ['#0f172a', '#ff7eb6', '#38bdf8'],
     previewBg: 'linear-gradient(135deg, #17163b 0%, #37256b 55%, #1e4068 100%)',
   },
   {
     id: 'sakura',
     name: '🌸 樱花晴空',
-    subtitle: '新海诚晴空云海 × 清透浅色玻璃',
-    swatches: ['#f8fafc', '#f472b6', '#0ea5e9'],
+    subtitle: '新海诚晴空云海 × 浅色玻璃',
+    swatches: ['#f8fafc', '#ec4899', '#0284c7'],
     previewBg: 'linear-gradient(135deg, #7dd3fc 0%, #fde2f3 58%, #ffffff 100%)',
+  },
+  {
+    id: 'miku-breeze',
+    name: '🩵 蔚蓝海风',
+    subtitle: '学园晴海青绿 × 音符气泡',
+    swatches: ['#e0f7ff', '#06b6d4', '#14b8a6'],
+    previewBg: 'linear-gradient(135deg, #ccfbf1 0%, #67e8f9 54%, #38bdf8 100%)',
+  },
+  {
+    id: 'sunset-vermilion',
+    name: '🌅 黄昏恋歌',
+    subtitle: '逢魔时刻暮紫 × 晚霞彗星',
+    swatches: ['#2a1442', '#fb923c', '#f472b6'],
+    previewBg: 'linear-gradient(135deg, #311954 0%, #c0396f 54%, #fb923c 100%)',
+  },
+  {
+    id: 'matcha-kyoto',
+    name: '🍵 抹茶和风',
+    subtitle: '京都竹影清茶 × 护眼和纸',
+    swatches: ['#f7fee7', '#10b981', '#84cc16'],
+    previewBg: 'linear-gradient(135deg, #dcfce7 0%, #bef264 56%, #fef9c3 100%)',
   },
   {
     id: 'cyber-berry',
     name: '🍓 电波甜莓',
-    subtitle: '秋叶原霓虹暗夜 × 高能洋红电波',
+    subtitle: '秋叶原霓虹暗夜 × 洋红电波',
     swatches: ['#190b28', '#ff4d9d', '#22d3ee'],
     previewBg: 'linear-gradient(135deg, #240834 0%, #6b1457 52%, #133c55 100%)',
   },
@@ -60,6 +82,7 @@ export const ConfigPage: React.FC = () => {
     resetSettings,
     notify,
     speakMascot,
+    testVoice,
   } = useMihomo();
 
   const wallpaperInputRef = useRef<HTMLInputElement | null>(null);
@@ -91,7 +114,7 @@ export const ConfigPage: React.FC = () => {
   return (
     <div className="page-stack">
       <div className="config-two-col">
-        {/* 左栏：Mihomo 内核运行控制 */}
+        {/* 左栏：Mihomo 内核运行控制 + 语音播报与 Live2D 控制 */}
         <div className="config-col">
           <section className="panel-card glass-card">
             <div className="panel-card-header">
@@ -212,11 +235,105 @@ export const ConfigPage: React.FC = () => {
             </div>
           </section>
 
+          {/* 看板娘语音播报与 Live2D 设定 */}
+          <section className="panel-card glass-card">
+            <div className="panel-card-header">
+              <div className="panel-title-wrap">
+                <Volume2 size={18} className="accent-pink-icon" />
+                <div>
+                  <h2>Live2D 互动 & 语音播报 🎧</h2>
+                  <p>支持视线追踪、眨眼、语音唇动同步与中日双语萌音播报</p>
+                </div>
+              </div>
+              <button type="button" className="btn-secondary small" onClick={testVoice}>
+                <Volume2 size={13} /> 试听语音
+              </button>
+            </div>
+
+            <div className="setting-list">
+              <div className="setting-row">
+                <div>
+                  <div className="setting-title">看板娘展示形态</div>
+                  <div className="setting-desc">Live2D 动态骨骼模型支持摸头/戳耳机/眼神追踪</div>
+                </div>
+                <select
+                  className="anime-select"
+                  value={settings.mascotMode}
+                  onChange={(e) => updateSettings({ mascotMode: e.target.value as MascotMode })}
+                >
+                  <option value="live2d">✨ Live2D 动态互动模型</option>
+                  <option value="portrait">🖼️ 2.5D 视差原画立绘</option>
+                </select>
+              </div>
+
+              <div className="setting-row">
+                <div>
+                  <div className="setting-title">开启事件语音播报</div>
+                  <div className="setting-desc">切换节点、测速、更新订阅及互动时由看板娘语音播报</div>
+                </div>
+                <label className="anime-switch">
+                  <input
+                    type="checkbox"
+                    checked={settings.voiceEnabled}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      updateSettings({ voiceEnabled: next });
+                      if (next) {
+                        speakMascot('语音播报已开启！请多多指教哦，指挥官~ ✨', 'excited', true);
+                      }
+                    }}
+                  />
+                  <span className="switch-slider" />
+                </label>
+              </div>
+
+              <div className="setting-row">
+                <div>
+                  <div className="setting-title">播报声线语言</div>
+                  <div className="setting-desc">自动匹配系统最佳二次元女声（含日语专属台词）</div>
+                </div>
+                <select
+                  className="anime-select"
+                  value={settings.voiceLang}
+                  onChange={(e) => updateSettings({ voiceLang: e.target.value as VoiceLang })}
+                >
+                  <option value="zh">🇨🇳 软萌中文播报</option>
+                  <option value="ja">🇯🇵 日语二次元萌音 (日本語)</option>
+                </select>
+              </div>
+
+              <div className="form-row">
+                <div className="form-field">
+                  <label>声线音调 (Pitch)：{settings.voicePitch.toFixed(2)}</label>
+                  <input
+                    type="range"
+                    min={0.8}
+                    max={1.6}
+                    step={0.04}
+                    value={settings.voicePitch}
+                    onChange={(e) => updateSettings({ voicePitch: Number(e.target.value) })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>播报语速 (Rate)：{settings.voiceRate.toFixed(2)}x</label>
+                  <input
+                    type="range"
+                    min={0.8}
+                    max={1.4}
+                    step={0.04}
+                    value={settings.voiceRate}
+                    onChange={(e) => updateSettings({ voiceRate: Number(e.target.value) })}
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
+
           {/* 测速与维护工具箱 */}
           <section className="panel-card glass-card">
             <div className="panel-card-header">
               <div className="panel-title-wrap">
-                <Shield size={18} className="accent-pink-icon" />
+                <Shield size={18} className="accent-purple-icon" />
                 <div>
                   <h2>测速与核心维护</h2>
                   <p>延迟测试基准地址与一键维护操作</p>
@@ -268,15 +385,15 @@ export const ConfigPage: React.FC = () => {
           </section>
         </div>
 
-        {/* 右栏：二次元美学工坊 */}
+        {/* 右栏：二次元美学工坊（六大主题 + 壁纸与玻璃定制） */}
         <div className="config-col">
           <section className="panel-card glass-card">
             <div className="panel-card-header">
               <div className="panel-title-wrap">
                 <Palette size={18} className="accent-pink-icon" />
                 <div>
-                  <h2>二次元美学工坊 ✨</h2>
-                  <p>切换氛围主题、自定义二次元壁纸与专属看板娘</p>
+                  <h2>二次元美学工坊 ✨（6 套精选主题）</h2>
+                  <p>切换氛围世界线、自定义二次元壁纸与本命看板娘</p>
                 </div>
               </div>
               <button type="button" className="text-link-btn" onClick={resetSettings}>
@@ -284,7 +401,7 @@ export const ConfigPage: React.FC = () => {
               </button>
             </div>
 
-            {/* 三套二次元预设主题 */}
+            {/* 六套二次元预设主题 */}
             <div className="theme-preset-grid">
               {THEME_PRESETS.map((preset) => {
                 const active = settings.theme === preset.id;
@@ -340,8 +457,8 @@ export const ConfigPage: React.FC = () => {
 
               <div className="setting-row">
                 <div>
-                  <div className="setting-title">飘落樱花 & 星尘粒子特效</div>
-                  <div className="setting-desc">轻量化 Canvas 氛围动画，关闭可进一步省电</div>
+                  <div className="setting-title">主题专属二次元粒子特效</div>
+                  <div className="setting-desc">随主题自动切换樱花 / 星尘 / 气泡音符 / 竹叶 / 霓虹菱晶</div>
                 </div>
                 <label className="anime-switch">
                   <input
@@ -355,8 +472,8 @@ export const ConfigPage: React.FC = () => {
 
               <div className="setting-row">
                 <div>
-                  <div className="setting-title">显示右下角二次元看板娘</div>
-                  <div className="setting-desc">实时播报测速与节点切换状态，支持点击互动</div>
+                  <div className="setting-title">显示右下角 Live2D 看板娘</div>
+                  <div className="setting-desc">关闭后可在设置中随时重新唤出</div>
                 </div>
                 <label className="anime-switch">
                   <input
@@ -384,7 +501,7 @@ export const ConfigPage: React.FC = () => {
                   <div className="custom-media-title">
                     <ImageIcon size={15} /> 自定义背景壁纸
                   </div>
-                  <p>支持本地二次元插画上传或外部图片链接</p>
+                  <p>支持本地二次元插画上传，优先级高于预设壁纸</p>
                   <input
                     ref={wallpaperInputRef}
                     type="file"
@@ -415,9 +532,9 @@ export const ConfigPage: React.FC = () => {
 
                 <div className="custom-media-box">
                   <div className="custom-media-title">
-                    <UserCircle2 size={15} /> 自定义看板娘立绘
+                    <UserCircle2 size={15} /> 自定义 2.5D 立绘头像
                   </div>
-                  <p>换上你的本命角色头像，本地安全保存</p>
+                  <p>换上你的本命角色头像（2.5D 视差模式与欢迎横幅生效）</p>
                   <input
                     ref={avatarInputRef}
                     type="file"

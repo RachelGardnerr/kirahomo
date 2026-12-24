@@ -10,6 +10,7 @@ import {
   createInitialDemoProxies,
 } from '../services/demoData';
 import { MihomoClient } from '../services/mihomoClient';
+import { voiceEngine } from '../services/voiceEngine';
 import type {
   BackendProfile,
   ConnectionItem,
@@ -62,6 +63,12 @@ export const DEFAULT_SETTINGS: PanelSettings = {
   latencyTimeout: 5000,
   showParticles: true,
   showMascot: true,
+  mascotMode: 'live2d',
+  voiceEnabled: false,
+  voiceLang: 'zh',
+  voicePitch: 1.22,
+  voiceRate: 1.06,
+  voiceVolume: 0.88,
   glassOpacity: 0.66,
   backgroundBlur: 14,
   customWallpaper: '',
@@ -141,13 +148,16 @@ interface MihomoContextValue {
   upgradeGeo: () => Promise<void>;
   restartCore: () => Promise<void>;
 
-  // 个性化设置 & 看板娘 & Toast
+  // 个性化设置 & 看板娘 & 语音 & Toast
   settings: PanelSettings;
   updateSettings: (patch: Partial<PanelSettings>) => void;
   resetSettings: () => void;
   mascot: MascotState;
-  speakMascot: (message: string, mood?: MascotMood) => void;
+  isSpeaking: boolean;
+  speakMascot: (message: string, mood?: MascotMood, forceVoice?: boolean) => void;
   pokeMascot: () => void;
+  touchMascot: (zone: 'head' | 'ear' | 'body') => void;
+  testVoice: () => void;
   toasts: ToastNotice[];
   dismissToast: (id: string) => void;
   notify: (message: string, type?: ToastNotice['type']) => void;
@@ -270,6 +280,7 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [config, setConfig] = useState<MihomoConfig | null>(null);
 
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
+  const [isSpeaking, setIsSpeaking] = useState(false);
   const [mascot, setMascot] = useState<MascotState>({
     mood: 'happy',
     message: '欢迎回到星穹观测站！所有星轨代理链路已准备就绪~ ✨',
@@ -280,10 +291,12 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const prevConnTrafficRef = useRef<Map<string, { up: number; down: number; time: number }>>(new Map());
   const connectionsPausedRef = useRef(connectionsPaused);
   const logsPausedRef = useRef(logsPaused);
+  const settingsRef = useRef(settings);
   const pokeIndexRef = useRef(0);
 
   connectionsPausedRef.current = connectionsPaused;
   logsPausedRef.current = logsPaused;
+  settingsRef.current = settings;
 
   const client = useMemo(
     () => (activeProfile.isDemo ? null : new MihomoClient(activeProfile)),
@@ -328,19 +341,67 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }, 3600);
   }, []);
 
-  const speakMascot = useCallback((message: string, mood: MascotMood = 'happy') => {
-    setMascot((prev) => ({
-      mood,
-      message,
-      pulseCount: prev.pulseCount + 1,
-    }));
-  }, []);
+  const speakMascot = useCallback(
+    (message: string, mood: MascotMood = 'happy', forceVoice = false) => {
+      setMascot((prev) => ({
+        mood,
+        message,
+        pulseCount: prev.pulseCount + 1,
+      }));
+      const cur = settingsRef.current;
+      if (forceVoice || cur.voiceEnabled) {
+        voiceEngine.speak(message, {
+          enabled: true,
+          lang: cur.voiceLang,
+          pitch: cur.voicePitch,
+          rate: cur.voiceRate,
+          volume: cur.voiceVolume,
+          onStart: () => setIsSpeaking(true),
+          onEnd: () => setIsSpeaking(false),
+        });
+      }
+    },
+    []
+  );
 
   const pokeMascot = useCallback(() => {
     const next = POKE_LINES[pokeIndexRef.current % POKE_LINES.length];
     pokeIndexRef.current += 1;
     speakMascot(next.text, next.mood);
   }, [speakMascot]);
+
+  const touchMascot = useCallback(
+    (zone: 'head' | 'ear' | 'body') => {
+      if (zone === 'head') {
+        const lines = [
+          '诶嘿嘿~ 指挥官摸头好舒服呀，呆毛都要翘起来啦！💗',
+          '被温柔摸头了！星轨能量瞬间回复 100% 呢~ ✨',
+        ];
+        speakMascot(lines[pokeIndexRef.current % lines.length], 'excited');
+        pokeIndexRef.current += 1;
+        return;
+      }
+      if (zone === 'ear') {
+        const lines = [
+          '呀！猫耳耳机很敏感的啦~ 正在接收星轨电波呢！🎧',
+          '哔哔~ 猫耳雷达探测到高能二次元波动，延迟极低哦！⚡',
+        ];
+        speakMascot(lines[pokeIndexRef.current % lines.length], 'happy');
+        pokeIndexRef.current += 1;
+        return;
+      }
+      pokeMascot();
+    },
+    [pokeMascot, speakMascot]
+  );
+
+  const testVoice = useCallback(() => {
+    if (!voiceEngine.isSupported()) {
+      notify('当前浏览器不支持 Web Speech 语音合成', 'warning');
+      return;
+    }
+    speakMascot('指挥官你好！我是星穹导航员 Kira，语音播报系统运行正常哦~ ✨', 'excited', true);
+  }, [notify, speakMascot]);
 
   const appendTrafficPoint = useCallback((data: TrafficData) => {
     setTraffic(data);
@@ -1131,8 +1192,11 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     updateSettings,
     resetSettings,
     mascot,
+    isSpeaking,
     speakMascot,
     pokeMascot,
+    touchMascot,
+    testVoice,
     toasts,
     dismissToast,
     notify,

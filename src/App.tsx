@@ -5,16 +5,17 @@ import {
   ArrowUp,
   BookOpen,
   CloudDownload,
+  GitBranch,
   Globe2,
   LayoutDashboard,
-  Moon,
   Network,
   Palette,
   Server,
   Sliders,
   Sparkles,
-  Sun,
   Terminal,
+  Volume2,
+  VolumeX,
   WifiOff,
 } from 'lucide-react';
 import { BackendModal } from './components/BackendModal';
@@ -29,6 +30,7 @@ import { OverviewPage } from './pages/OverviewPage';
 import { ProxiesPage } from './pages/ProxiesPage';
 import { RulesPage } from './pages/RulesPage';
 import { SubscriptionsPage } from './pages/SubscriptionsPage';
+import { TopologyPage } from './pages/TopologyPage';
 import type { NavTab, ThemeId } from './types/mihomo';
 import { formatSpeed, isRealSubscriptionProvider } from './utils/format';
 
@@ -41,6 +43,7 @@ const NAV_ITEMS: Array<{
 }> = [
   { id: 'overview', label: '星穹概览', shortLabel: '概览', en: 'OVERVIEW', icon: LayoutDashboard },
   { id: 'proxies', label: '代理节点', shortLabel: '节点', en: 'PROXIES', icon: Globe2 },
+  { id: 'topology', label: '星轨拓扑', shortLabel: '拓扑', en: 'TOPOLOGY', icon: GitBranch },
   { id: 'subscriptions', label: '订阅管理', shortLabel: '订阅', en: 'SUBSCRIPTIONS', icon: CloudDownload },
   { id: 'connections', label: '活跃连接', shortLabel: '连接', en: 'CONNS', icon: Network },
   { id: 'rules', label: '分流规则', shortLabel: '规则', en: 'RULES', icon: BookOpen },
@@ -48,7 +51,23 @@ const NAV_ITEMS: Array<{
   { id: 'config', label: '内核与主题', shortLabel: '设置', en: 'SETTINGS', icon: Sliders },
 ];
 
-const THEME_CYCLE: ThemeId[] = ['starlight', 'sakura', 'cyber-berry'];
+const THEME_META: Record<ThemeId, { short: string; title: string; wallpaper: string }> = {
+  starlight: { short: '星夜', title: '🌌 星夜观测站', wallpaper: './assets/bg-starlight.jpg' },
+  sakura: { short: '樱花', title: '🌸 樱花晴空', wallpaper: './assets/bg-sakura.svg' },
+  'cyber-berry': { short: '甜莓', title: '🍓 电波甜莓', wallpaper: './assets/bg-starlight.jpg' },
+  'miku-breeze': { short: '蔚蓝', title: '🩵 蔚蓝海风', wallpaper: './assets/bg-miku.svg' },
+  'sunset-vermilion': { short: '黄昏', title: '🌅 黄昏恋歌', wallpaper: './assets/bg-sunset.svg' },
+  'matcha-kyoto': { short: '抹茶', title: '🍵 抹茶和风', wallpaper: './assets/bg-matcha.svg' },
+};
+
+const THEME_CYCLE: ThemeId[] = [
+  'starlight',
+  'sakura',
+  'miku-breeze',
+  'sunset-vermilion',
+  'matcha-kyoto',
+  'cyber-berry',
+];
 
 const PanelShell: React.FC = () => {
   const {
@@ -61,31 +80,34 @@ const PanelShell: React.FC = () => {
     proxyProviders,
     rules,
     settings,
+    isSpeaking,
     updateSettings,
     speakMascot,
   } = useMihomo();
+
+  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [backendModalOpen, setBackendModalOpen] = useState(false);
 
   const realSubsCount = Object.values(proxyProviders).filter((p) =>
     isRealSubscriptionProvider(p)
   ).length;
 
-  const [activeTab, setActiveTab] = useState<NavTab>('overview');
-  const [backendModalOpen, setBackendModalOpen] = useState(false);
-
-  const wallpaperUrl =
-    settings.customWallpaper ||
-    (settings.theme === 'sakura' ? './assets/bg-sakura.svg' : './assets/bg-starlight.jpg');
+  const themeInfo = THEME_META[settings.theme] || THEME_META.starlight;
+  const wallpaperUrl = settings.customWallpaper || themeInfo.wallpaper;
 
   const cycleTheme = () => {
     const idx = THEME_CYCLE.indexOf(settings.theme);
     const next = THEME_CYCLE[(idx + 1) % THEME_CYCLE.length];
     updateSettings({ theme: next });
-    const names: Record<ThemeId, string> = {
-      starlight: '🌌 星夜观测站',
-      sakura: '🌸 樱花晴空',
-      'cyber-berry': '🍓 电波甜莓',
-    };
-    speakMascot(`已一键切换为【${names[next]}】次元皮肤~ ✨`, 'excited');
+    speakMascot(`已切换为【${THEME_META[next].title}】次元皮肤~ ✨`, 'excited');
+  };
+
+  const toggleVoiceQuick = () => {
+    const next = !settings.voiceEnabled;
+    updateSettings({ voiceEnabled: next });
+    if (next) {
+      speakMascot('语音播报已就绪！接下来由我为你实时播报星轨动态哦~ ✨', 'excited', true);
+    }
   };
 
   const currentNavMeta = NAV_ITEMS.find((n) => n.id === activeTab) || NAV_ITEMS[0];
@@ -105,7 +127,7 @@ const PanelShell: React.FC = () => {
       />
       <div className="wallpaper-vignette" aria-hidden="true" />
 
-      {/* 飘落樱花 & 闪烁星尘特效层 */}
+      {/* 主题专属粒子特效层（樱花 / 星尘 / 气泡音符 / 竹叶 / 霓虹菱晶） */}
       <SakuraParticles theme={settings.theme} enabled={settings.showParticles} />
 
       <div className="app-layout">
@@ -219,24 +241,24 @@ const PanelShell: React.FC = () => {
 
               <button
                 type="button"
+                className={`chip-btn ${settings.voiceEnabled ? 'active' : ''} ${
+                  isSpeaking ? 'voice-pulsing' : ''
+                }`}
+                onClick={toggleVoiceQuick}
+                title={settings.voiceEnabled ? '关闭看板娘语音播报' : '开启看板娘语音播报'}
+              >
+                {settings.voiceEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
+                <span className="hide-sm">{settings.voiceEnabled ? '语音开' : '静音'}</span>
+              </button>
+
+              <button
+                type="button"
                 className="chip-btn"
                 onClick={cycleTheme}
-                title="一键切换二次元主题皮肤"
+                title="一键轮换 6 套二次元主题皮肤"
               >
-                {settings.theme === 'sakura' ? (
-                  <Sun size={15} />
-                ) : settings.theme === 'starlight' ? (
-                  <Moon size={15} />
-                ) : (
-                  <Palette size={15} />
-                )}
-                <span className="hide-sm">
-                  {settings.theme === 'starlight'
-                    ? '星夜'
-                    : settings.theme === 'sakura'
-                    ? '樱花'
-                    : '甜莓'}
-                </span>
+                <Palette size={15} />
+                <span className="hide-sm">{themeInfo.short}</span>
               </button>
 
               <button
@@ -272,6 +294,7 @@ const PanelShell: React.FC = () => {
           <main className="main-content">
             {activeTab === 'overview' && <OverviewPage onNavigate={setActiveTab} />}
             {activeTab === 'proxies' && <ProxiesPage onNavigate={setActiveTab} />}
+            {activeTab === 'topology' && <TopologyPage />}
             {activeTab === 'subscriptions' && <SubscriptionsPage />}
             {activeTab === 'connections' && <ConnectionsPage />}
             {activeTab === 'rules' && <RulesPage />}
@@ -281,7 +304,7 @@ const PanelShell: React.FC = () => {
         </div>
       </div>
 
-      {/* 移动端底部导航栏 */}
+      {/* 移动端底部导航栏（支持 8 项顺滑横向滚动与安全区适配） */}
       <nav className="mobile-bottom-nav glass-card" aria-label="移动端导航">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
@@ -299,7 +322,7 @@ const PanelShell: React.FC = () => {
         })}
       </nav>
 
-      {/* 看板娘浮动组件、Toast 与后端管理弹窗 */}
+      {/* Live2D 看板娘浮动组件、Toast 与后端管理弹窗 */}
       <MascotCompanion />
       <ToastStack />
       <BackendModal open={backendModalOpen} onClose={() => setBackendModalOpen(false)} />

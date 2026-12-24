@@ -107,6 +107,97 @@
   --wallpaper-filter: hue-rotate(24deg) saturate(1.38) contrast(1.06) brightness(0.84);
 }
 
+/* 主题 4：蔚蓝海风 (学园晴海青绿 × 浅色冰透玻璃) */
+.theme-miku-breeze {
+  --accent-pink: #06b6d4;
+  --accent-cyan: #0ea5e9;
+  --accent-purple: #14b8a6;
+  --accent-amber: #f59e0b;
+  --accent-green: #10b981;
+  --accent-red: #f43f5e;
+  --grad-primary: linear-gradient(135deg, #06b6d4 0%, #14b8a6 52%, #38bdf8 100%);
+  --grad-soft: linear-gradient(135deg, rgba(6, 182, 212, 0.18), rgba(20, 184, 166, 0.16));
+
+  --bg-glass: rgba(255, 255, 255, min(0.92, calc(var(--glass-alpha) + 0.14)));
+  --bg-glass-strong: rgba(248, 254, 255, 0.94);
+  --bg-card-inner: rgba(224, 247, 255, 0.56);
+  --bg-card-hover: rgba(204, 251, 241, 0.78);
+  --bg-input: rgba(255, 255, 255, 0.84);
+  --text-primary: #0f2938;
+  --text-secondary: #2b5469;
+  --text-muted: #587f92;
+  --border-glass: rgba(255, 255, 255, 0.84);
+  --border-subtle: rgba(6, 182, 212, 0.22);
+  --shadow-glass: 0 12px 32px rgba(14, 116, 144, 0.14);
+  --vignette: linear-gradient(
+    135deg,
+    rgba(240, 253, 250, 0.18) 0%,
+    rgba(224, 247, 255, 0.15) 100%
+  );
+  --wallpaper-filter: saturate(1.06) brightness(1.01);
+}
+
+/* 主题 5：黄昏恋歌 (逢魔时刻暮紫晚霞 × 琥珀暖光玻璃) */
+.theme-sunset-vermilion {
+  --accent-pink: #fb7185;
+  --accent-cyan: #fbbf24;
+  --accent-purple: #c084fc;
+  --accent-amber: #fb923c;
+  --accent-green: #34d399;
+  --accent-red: #f43f5e;
+  --grad-primary: linear-gradient(135deg, #fb923c 0%, #f472b6 54%, #a855f7 100%);
+  --grad-soft: linear-gradient(135deg, rgba(251, 146, 60, 0.22), rgba(244, 114, 182, 0.22));
+
+  --bg-glass: rgba(34, 17, 50, var(--glass-alpha));
+  --bg-glass-strong: rgba(30, 14, 46, min(0.94, calc(var(--glass-alpha) + 0.17)));
+  --bg-card-inner: rgba(255, 224, 194, 0.08);
+  --bg-card-hover: rgba(251, 146, 60, 0.16);
+  --bg-input: rgba(22, 10, 34, 0.62);
+  --text-primary: #fff7ed;
+  --text-secondary: #fed7aa;
+  --text-muted: #d8b4fe;
+  --border-glass: rgba(253, 186, 116, 0.28);
+  --border-subtle: rgba(244, 114, 182, 0.18);
+  --shadow-glass: 0 14px 36px rgba(24, 8, 36, 0.45);
+  --vignette: linear-gradient(
+    135deg,
+    rgba(30, 14, 52, 0.56) 0%,
+    rgba(116, 36, 78, 0.28) 55%,
+    rgba(28, 12, 40, 0.52) 100%
+  );
+  --wallpaper-filter: saturate(1.12) brightness(0.92);
+}
+
+/* 主题 6：抹茶和风 (京都青竹和纸 × 护眼温润浅色玻璃) */
+.theme-matcha-kyoto {
+  --accent-pink: #10b981;
+  --accent-cyan: #0d9488;
+  --accent-purple: #65a30d;
+  --accent-amber: #d97706;
+  --accent-green: #059669;
+  --accent-red: #e11d48;
+  --grad-primary: linear-gradient(135deg, #10b981 0%, #65a30d 55%, #0d9488 100%);
+  --grad-soft: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(132, 204, 22, 0.16));
+
+  --bg-glass: rgba(254, 255, 250, min(0.92, calc(var(--glass-alpha) + 0.15)));
+  --bg-glass-strong: rgba(254, 255, 251, 0.95);
+  --bg-card-inner: rgba(236, 253, 245, 0.65);
+  --bg-card-hover: rgba(220, 252, 231, 0.85);
+  --bg-input: rgba(255, 255, 255, 0.85);
+  --text-primary: #1a2e22;
+  --text-secondary: #365743;
+  --text-muted: #5d7c68;
+  --border-glass: rgba(255, 255, 255, 0.85);
+  --border-subtle: rgba(16, 185, 129, 0.22);
+  --shadow-glass: 0 12px 30px rgba(21, 128, 61, 0.12);
+  --vignette: linear-gradient(
+    135deg,
+    rgba(254, 252, 232, 0.2) 0%,
+    rgba(220, 252, 231, 0.16) 100%
+  );
+  --wallpaper-filter: saturate(1.04) brightness(1.01);
+}
+
 /* 基础重置 */
 *,
 *::before,
@@ -3096,6 +3187,395 @@ select {
   border-radius: 18px;
 }
 
+/* ============================================================================
+   Live2D 互动角色舞台 & 语音播报动效
+   ============================================================================ */
+.live2d-stage {
+  position: relative;
+  width: 132px;
+  height: 140px;
+  filter: drop-shadow(0 10px 22px rgba(15, 23, 42, 0.32));
+  user-select: none;
+}
+
+.live2d-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.clickable-part {
+  cursor: pointer;
+}
+
+.l2d-breath {
+  transform-origin: 90px 120px;
+  animation: l2dBreath 3.6s ease-in-out infinite;
+}
+
+@keyframes l2dBreath {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2.4px);
+  }
+}
+
+.l2d-eq-1 {
+  animation: eqPulse 0.38s ease-in-out infinite alternate;
+}
+
+.l2d-eq-2 {
+  animation: eqPulse 0.28s ease-in-out 0.12s infinite alternate;
+}
+
+@keyframes eqPulse {
+  from {
+    transform: scaleY(0.45);
+    transform-origin: center;
+  }
+  to {
+    transform: scaleY(1.35);
+    transform-origin: center;
+  }
+}
+
+.live2d-portrait-wrap {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  cursor: pointer;
+}
+
+.live2d-portrait-card {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  padding: 3px;
+  background: var(--grad-primary);
+  box-shadow: 0 10px 26px rgba(255, 126, 182, 0.42);
+  transition: transform 0.08s linear;
+}
+
+.live2d-portrait-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+}
+
+.portrait-glint {
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.voice-wave-badge {
+  position: absolute;
+  right: -2px;
+  bottom: 2px;
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: var(--grad-primary);
+  box-shadow: 0 3px 10px rgba(255, 126, 182, 0.5);
+}
+
+.voice-wave-badge span {
+  width: 2.5px;
+  height: 9px;
+  border-radius: 999px;
+  background: #ffffff;
+  animation: eqPulse 0.4s ease-in-out infinite alternate;
+}
+
+.voice-wave-badge span:nth-child(2) {
+  height: 13px;
+  animation-delay: 0.12s;
+}
+
+.voice-wave-badge span:nth-child(3) {
+  height: 7px;
+  animation-delay: 0.24s;
+}
+
+.touch-spark {
+  position: absolute;
+  font-size: 16px;
+  pointer-events: none;
+  animation: sparkRise 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  z-index: 6;
+}
+
+@keyframes sparkRise {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 4px) scale(0.6);
+  }
+  25% {
+    opacity: 1;
+    transform: translate(-50%, -12px) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -44px) scale(0.9);
+  }
+}
+
+.mascot-bubble.speaking {
+  border-color: var(--accent-pink);
+  box-shadow: 0 0 22px rgba(255, 126, 182, 0.26), var(--shadow-glass);
+}
+
+.mascot-bubble-ja {
+  margin: 5px 0 0;
+  padding-top: 5px;
+  border-top: 1px dashed var(--border-subtle);
+  font-size: 11px;
+  color: var(--accent-cyan);
+  line-height: 1.45;
+}
+
+.mascot-mini-btn.active {
+  background: var(--grad-primary);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.voice-pulsing {
+  animation: pulse 1.1s infinite;
+}
+
+/* ============================================================================
+   星轨节点拓扑图 (Topology Page)
+   ============================================================================ */
+.topology-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(275px, 0.95fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.topology-canvas-card {
+  min-width: 0;
+}
+
+.topo-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--text-muted);
+  flex-wrap: wrap;
+}
+
+.topo-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-orb {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.legend-orb.active {
+  background: var(--accent-pink);
+  box-shadow: 0 0 10px var(--accent-pink);
+}
+
+.legend-orb.idle {
+  background: var(--text-muted);
+  opacity: 0.55;
+}
+
+.topology-svg-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 4px;
+}
+
+.topology-svg {
+  width: 100%;
+  min-width: 680px;
+  height: auto;
+  display: block;
+}
+
+.topo-col-headers text {
+  fill: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+}
+
+.topo-edge-group {
+  transition: opacity 0.22s ease;
+}
+
+.topo-node {
+  cursor: pointer;
+  transition: opacity 0.22s ease;
+}
+
+.topo-node-title {
+  fill: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.topo-node-sub {
+  fill: var(--text-muted);
+  font-size: 10.8px;
+}
+
+.topology-inspector {
+  position: sticky;
+  top: 90px;
+}
+
+.inspector-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.inspector-head-card {
+  padding: 13px 14px;
+  border-radius: 14px;
+  background: var(--bg-card-inner);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inspector-node-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14.5px;
+  word-break: break-all;
+}
+
+.inspector-meta-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.inspector-speed {
+  font-size: 12px;
+  color: var(--accent-cyan);
+  font-weight: 700;
+}
+
+.inspector-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inspector-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.inspector-node-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 310px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.inspector-member-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card-inner);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.18s ease;
+}
+
+.inspector-member-btn:hover {
+  border-color: var(--accent-cyan);
+  background: var(--bg-card-hover);
+}
+
+.inspector-member-btn.active {
+  background: var(--grad-soft);
+  border-color: var(--accent-pink);
+}
+
+.inspector-conns {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.inspector-conn-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--bg-card-inner);
+  font-size: 11.5px;
+}
+
+.inspector-core-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.inspector-core-grid > div {
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--bg-card-inner);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.inspector-core-grid span {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.inspector-core-grid strong {
+  font-size: 13.5px;
+}
+
 /* 桌面/手机视图切换 */
 .mobile-cards-only {
   display: none;
@@ -3187,8 +3667,12 @@ select {
   }
   .overview-main-grid,
   .overview-bottom-grid,
-  .config-two-col {
+  .config-two-col,
+  .topology-layout {
     grid-template-columns: 1fr;
+  }
+  .topology-inspector {
+    position: static;
   }
 }
 
@@ -3249,25 +3733,40 @@ select {
     width: 56px;
     height: 56px;
   }
+  .live2d-stage {
+    width: 96px;
+    height: 102px;
+  }
+  .live2d-portrait-wrap {
+    width: 58px;
+    height: 58px;
+  }
   .mobile-bottom-nav {
     position: fixed;
     left: 8px;
     right: 8px;
     bottom: calc(8px + env(safe-area-inset-bottom));
     z-index: 40;
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 2px;
-    padding: 5px 4px;
+    padding: 5px 5px;
     border-radius: 18px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .mobile-bottom-nav::-webkit-scrollbar {
+    display: none;
   }
   .mobile-nav-btn {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
+    flex: 1 0 46px;
     gap: 2px;
-    padding: 6px 2px;
+    padding: 6px 3px;
     border: none;
     border-radius: 12px;
     background: transparent;
@@ -3275,7 +3774,7 @@ select {
     font-size: 10px;
     font-weight: 700;
     cursor: pointer;
-    min-width: 0;
+    min-width: 44px;
   }
   .mobile-nav-btn.active {
     background: var(--grad-soft);
