@@ -6,13 +6,20 @@
 
 **二次元风格 Mihomo (Clash.Meta) Web 控制面板**
 
-[![AI Generated](https://img.shields.io/badge/AI%20Generated-Antigravity-ff7eb6?style=for-the-badge&logo=sparkles&logoColor=white)](#-ai-生成声明)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-%E5%9C%A8%E7%BA%BF%E9%A2%84%E8%A7%88-ff4d9d?style=for-the-badge&logo=githubpages&logoColor=white)](https://rachelgardnerr.github.io/kirahomo/)
+[![AI Generated](https://img.shields.io/badge/AI%20Generated-Antigravity-a78bfa?style=for-the-badge&logo=sparkles&logoColor=white)](#-ai-生成声明)
 [![React 19](https://img.shields.io/badge/React-19-38bdf8?style=for-the-badge&logo=react&logoColor=white)](https://react.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-a78bfa?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-60a5fa?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Vite 6](https://img.shields.io/badge/Vite-6-646cff?style=for-the-badge&logo=vite&logoColor=white)](https://vite.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-34d399?style=for-the-badge)](./LICENSE)
 
-*星夜观测站 × 樱花晴空 × 灵动看板娘 · 桌面与手机全端适配的 Mihomo 面板*
+*星夜观测站 × 樱花晴空 × Live2D 看板娘 × 星轨拓扑 · 桌面与手机全端适配的 Mihomo 面板*
+
+### 🌐 在线预览地址
+
+👉 **[https://rachelgardnerr.github.io/kirahomo/](https://rachelgardnerr.github.io/kirahomo/)** 👈
+
+<sub>打开即可体验内置「次元演示空间」全功能（支持 Live2D 互动、双语语音播报、星轨拓扑与 6 套二次元主题切换），也可直接连接本机 <code>127.0.0.1:9090</code> 或 HTTPS 后端。</sub>
 
 </div>
 
@@ -112,14 +119,14 @@ npm run build
 ├── .github/workflows/deploy.yml   # 自动构建并发布静态产物到 gh-pages 分支
 ├── public/
 │   ├── favicon.svg                # 二次元星芒猫耳图标
-│   └── assets/                    # 内置二次元壁纸与看板娘立绘
+│   └── assets/                    # 6 套主题二次元壁纸与 Kira 看板娘立绘
 ├── src/
-│   ├── components/                # 看板娘、樱花星尘特效、流量波形图、后端管理弹窗
-│   ├── context/                   # MihomoContext 全局状态与实时流调度
-│   ├── pages/                     # 概览 / 代理节点 / 订阅管理 / 连接 / 规则 / 日志 / 配置
-│   ├── services/                  # Mihomo HTTP+WS 客户端 & 演示数据模拟器
-│   ├── styles/anime.css           # 三套二次元主题与全端响应式样式系统
-│   ├── types/mihomo.ts            # Mihomo RESTful API 类型定义
+│   ├── components/                # Live2D 互动舞台、看板娘、六主题粒子、波形图、后端弹窗
+│   ├── context/                   # MihomoContext 全局状态、实时流与语音联动
+│   ├── pages/                     # 概览 / 节点 / 星轨拓扑 / 订阅 / 连接 / 规则 / 日志 / 配置
+│   ├── services/                  # Mihomo HTTP+WS 客户端、双语语音引擎 & 演示模拟器
+│   ├── styles/anime.css           # 六套二次元主题、Live2D 动效与全端响应式样式
+│   ├── types/mihomo.ts            # Mihomo RESTful API 与主题/语音类型定义
 │   └── utils/format.ts            # 流量、延迟、时间及 Compatible 过滤工具
 └── vite.config.ts                 # 相对路径 (base: './') 打包配置
 ```
