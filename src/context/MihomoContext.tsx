@@ -60,6 +60,7 @@ const DEFAULT_PROFILES: BackendProfile[] = [
 
 export const DEFAULT_SETTINGS: PanelSettings = {
   theme: 'starlight',
+  fontPreset: 'wenkai',
   latencyTestUrl: 'https://www.gstatic.com/generate_204',
   latencyTimeout: 5000,
   showParticles: true,

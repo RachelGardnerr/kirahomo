@@ -14,6 +14,7 @@ export type ThemeId =
 
 export type MascotMode = 'live2d' | 'portrait';
 export type VoiceLang = 'zh' | 'ja';
+export type FontPreset = 'wenkai' | 'maru' | 'misans' | 'xiaowei';
 
 export interface BackendProfile {
   id: string;
@@ -179,6 +180,7 @@ export interface MihomoConfig {
 
 export interface PanelSettings {
   theme: ThemeId;
+  fontPreset: FontPreset;
   latencyTestUrl: string;
   latencyTimeout: number;
   showParticles: boolean;

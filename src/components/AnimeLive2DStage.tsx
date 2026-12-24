@@ -19,14 +19,15 @@ interface FloatingSpark {
 
 type ExpressionKey = 'normal' | 'shy' | 'talk';
 
+// 透明无背景精抠三表情 PNG 人物立绘（像素级同位严格对齐）
 const KIRA_EXPRESSIONS: Record<ExpressionKey, string> = {
-  normal: './assets/kira-mascot.jpg',
-  shy: './assets/kira-shy.jpg',
-  talk: './assets/kira-talk.jpg',
+  normal: './assets/kira-normal.png',
+  shy: './assets/kira-shy.png',
+  talk: './assets/kira-talk.png',
 };
 
-// 绝美 2.5D 多表情二次元亚克力立牌引擎
-// 基于 3 张像素级精准对齐的精绘原画实现：自然真实眨眼、语音口型交替、情绪变脸、柔顺弹簧呼吸与 3D 视差光晕
+// 纯透明无背景二次元浮动人物引擎：
+// 无方框、无背景底色，仅保留精致人物本尊悬浮，带柔和轮廓微光、自然眨眼、语音真实唇动与柔顺阻尼视差
 export const AnimeLive2DStage: React.FC<AnimeLive2DStageProps> = ({
   mood,
   isSpeaking,
@@ -50,15 +51,15 @@ export const AnimeLive2DStage: React.FC<AnimeLive2DStageProps> = ({
 
   const isCustom = Boolean(customAvatar.trim());
 
-  // 1. 柔顺阻尼鼠标 3D 视差追踪（微幅优雅响应，不生硬抖动）
+  // 1. 柔和阻尼鼠标跟随（极轻柔自然的人物微倾与呼吸，零生硬机械感）
   useEffect(() => {
     const onPointerMove = (e: PointerEvent) => {
       const rect = stageRef.current?.getBoundingClientRect();
       if (!rect) return;
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
-      const nx = Math.max(-1, Math.min(1, (e.clientX - cx) / 480));
-      const ny = Math.max(-1, Math.min(1, (e.clientY - cy) / 420));
+      const nx = Math.max(-1, Math.min(1, (e.clientX - cx) / 520));
+      const ny = Math.max(-1, Math.min(1, (e.clientY - cy) / 460));
       targetTiltRef.current = { x: nx, y: ny };
     };
     window.addEventListener('pointermove', onPointerMove, { passive: true });
@@ -67,9 +68,8 @@ export const AnimeLive2DStage: React.FC<AnimeLive2DStageProps> = ({
     const tick = () => {
       const cur = currentTiltRef.current;
       const tgt = targetTiltRef.current;
-      // 柔和的阻尼插值系数 0.085，像丝绸一样顺滑
-      cur.x += (tgt.x - cur.x) * 0.085;
-      cur.y += (tgt.y - cur.y) * 0.085;
+      cur.x += (tgt.x - cur.x) * 0.08;
+      cur.y += (tgt.y - cur.y) * 0.08;
       setTilt({ x: cur.x, y: cur.y });
       raf = window.requestAnimationFrame(tick);
     };
@@ -81,7 +81,7 @@ export const AnimeLive2DStage: React.FC<AnimeLive2DStageProps> = ({
     };
   }, []);
 
-  // 2. 自然周期随机眨眼（每 3.2~5.8 秒柔和眨眼一次）
+  // 2. 自然周期眨眼
   useEffect(() => {
     if (isCustom) return;
     let timer = 0;
@@ -91,22 +91,22 @@ export const AnimeLive2DStage: React.FC<AnimeLive2DStageProps> = ({
         window.setTimeout(() => {
           setIsBlinking(false);
           schedule();
-        }, 165);
+        }, 160);
       }, 3200 + Math.random() * 2600);
     };
     schedule();
     return () => window.clearTimeout(timer);
   }, [isCustom]);
 
-  // 3. 每次更新台词时触发短促温柔的说话微动（即使静音也能看到她开心说话的表情）
+  // 3. 新台词短促元气口型脉冲
   useEffect(() => {
     if (pulseCount === 0) return;
     setSoftTalkPulse(true);
-    const t = window.setTimeout(() => setSoftTalkPulse(false), 1550);
+    const t = window.setTimeout(() => setSoftTalkPulse(false), 1500);
     return () => window.clearTimeout(t);
   }, [pulseCount]);
 
-  // 4. 说话期间按节拍在 normal 与 talk 原画间柔和交替（真·原画级自然口型同步）
+  // 4. 语音播报真实原画口型交替
   useEffect(() => {
     if (isCustom || (!isSpeaking && !softTalkPulse)) {
       setTalkMouthFrame(false);
@@ -130,8 +130,8 @@ export const AnimeLive2DStage: React.FC<AnimeLive2DStageProps> = ({
       sparkIdRef.current += 1;
       return {
         id: sparkIdRef.current,
-        x: 26 + idx * 24 + (Math.random() * 10 - 5),
-        y: zone === 'head' ? 16 : zone === 'ear' ? 28 : 58,
+        x: 24 + idx * 24 + (Math.random() * 10 - 5),
+        y: zone === 'head' ? 14 : zone === 'ear' ? 24 : 54,
         symbol,
       };
     });
@@ -144,7 +144,7 @@ export const AnimeLive2DStage: React.FC<AnimeLive2DStageProps> = ({
   const triggerZone = (zone: 'head' | 'ear' | 'body', e: React.MouseEvent) => {
     e.stopPropagation();
     setJumpBoost(true);
-    window.setTimeout(() => setJumpBoost(false), 460);
+    window.setTimeout(() => setJumpBoost(false), 450);
 
     if (!isCustom) {
       const nextExpr: ExpressionKey = zone === 'head' ? 'shy' : 'talk';
@@ -156,7 +156,6 @@ export const AnimeLive2DStage: React.FC<AnimeLive2DStageProps> = ({
     onTouchZone(zone);
   };
 
-  // 计算当前应呈现的原画表情层
   const activeExpr: ExpressionKey = (() => {
     if (touchMood) return touchMood;
     if (isBlinking) return 'shy';
@@ -165,78 +164,55 @@ export const AnimeLive2DStage: React.FC<AnimeLive2DStageProps> = ({
     return 'normal';
   })();
 
-  const rotY = tilt.x * 8.5;
-  const rotX = -tilt.y * 6.5;
-  const shiftX = tilt.x * 3.5;
-  const shiftY = tilt.y * 2.5;
+  const rotY = tilt.x * 7.5;
+  const rotX = -tilt.y * 5.0;
+  const rotZ = tilt.x * 1.8;
 
   return (
     <div
       ref={stageRef}
-      className={`kira-standee-wrap ${jumpBoost ? 'hop' : ''} ${isSpeaking ? 'speaking' : ''}`}
+      className={`kira-cutout-stage ${jumpBoost ? 'hop' : ''} ${isSpeaking ? 'speaking' : ''} ${
+        isCustom ? 'is-custom' : ''
+      }`}
     >
       <div
-        className="kira-standee-card"
+        className="kira-cutout-figure"
         style={{
-          transform: `perspective(560px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(
+          transform: `perspective(620px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(
             2
-          )}deg)`,
+          )}deg) rotateZ(${rotZ.toFixed(2)}deg)`,
         }}
       >
-        {/* 顶部星光饰角 */}
-        <span className="standee-corner-star" aria-hidden="true">
-          ✦
-        </span>
+        {isCustom ? (
+          <img
+            src={customAvatar}
+            alt={mascotName}
+            className="kira-cutout-img custom-round active"
+            draggable={false}
+          />
+        ) : (
+          (Object.keys(KIRA_EXPRESSIONS) as ExpressionKey[]).map((key) => (
+            <img
+              key={key}
+              src={KIRA_EXPRESSIONS[key]}
+              alt={mascotName}
+              className={`kira-cutout-img ${activeExpr === key ? 'active' : ''}`}
+              draggable={false}
+            />
+          ))
+        )}
 
-        {/* 预加载三层同位精绘原画：丝滑叠化切换表情，零闪屏、零错位 */}
-        <div
-          className="kira-portrait-layers"
-          style={{
-            transform: `scale(1.06) translate(${(-shiftX).toFixed(1)}px, ${(-shiftY).toFixed(
-              1
-            )}px)`,
-          }}
-        >
-          {isCustom ? (
-            <img src={customAvatar} alt={mascotName} className="kira-layer active" draggable={false} />
-          ) : (
-            (Object.keys(KIRA_EXPRESSIONS) as ExpressionKey[]).map((key) => (
-              <img
-                key={key}
-                src={KIRA_EXPRESSIONS[key]}
-                alt={mascotName}
-                className={`kira-layer ${activeExpr === key ? 'active' : ''}`}
-                draggable={false}
-              />
-            ))
-          )}
-        </div>
+        {/* 说话时右下柔和音波浮标 */}
+        {isSpeaking && (
+          <div className="cutout-voice-eq" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+            <span />
+          </div>
+        )}
 
-        {/* 动态玻璃高光扫光层 */}
-        <div
-          className="standee-sheen"
-          style={{
-            background: `radial-gradient(circle at ${50 + tilt.x * 40}% ${
-              32 + tilt.y * 34
-            }%, rgba(255, 255, 255, 0.32), transparent 60%)`,
-          }}
-        />
-
-        {/* 底部柔和渐变名称条 + 声波指示 */}
-        <div className="standee-bottom-tint">
-          {isSpeaking ? (
-            <div className="standee-eq" aria-hidden="true">
-              <span />
-              <span />
-              <span />
-              <span />
-            </div>
-          ) : (
-            <span className="standee-hint">摸摸头试试~</span>
-          )}
-        </div>
-
-        {/* 隐形分部位触摸热区：头顶摸头 / 猫耳耳机 / 脸颊与身体 */}
+        {/* 隐形分部位触摸热区：摸头 / 戳猫耳 / 互动 */}
         <button
           type="button"
           className="touch-zone zone-head"

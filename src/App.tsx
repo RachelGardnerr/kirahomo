@@ -118,7 +118,10 @@ const PanelShell: React.FC = () => {
   } as React.CSSProperties;
 
   return (
-    <div className={`anime-shell theme-${settings.theme}`} style={shellStyle}>
+    <div
+      className={`anime-shell theme-${settings.theme} font-${settings.fontPreset || 'wenkai'}`}
+      style={shellStyle}
+    >
       {/* 二次元动态壁纸底层 + 色彩氛围遮罩 */}
       <div
         className="wallpaper-layer"

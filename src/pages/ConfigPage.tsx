@@ -15,7 +15,14 @@ import {
 } from 'lucide-react';
 import { LIVE2D_PRESET_MODELS } from '../components/RealLive2DLoader';
 import { useMihomo } from '../context/MihomoContext';
-import type { LogLevel, MascotMode, ProxyMode, ThemeId, VoiceLang } from '../types/mihomo';
+import type { FontPreset, LogLevel, MascotMode, ProxyMode, ThemeId, VoiceLang } from '../types/mihomo';
+
+const FONT_PRESETS: Array<{ id: FontPreset; label: string; sample: string }> = [
+  { id: 'wenkai', label: '🌸 霞鹜柔楷 (二次元轻小说风 · 推荐)', sample: '星穹观测站 28ms' },
+  { id: 'maru', label: '🍬 日系萌圆 (软萌圆润字体)', sample: '星穹观测站 28ms' },
+  { id: 'misans', label: '💎 现代柔润 (MiSans 科技清爽)', sample: '星穹观测站 28ms' },
+  { id: 'xiaowei', label: '🏮 典雅和风 (站酷小薇柔雅)', sample: '星穹观测站 28ms' },
+];
 
 const THEME_PRESETS: Array<{
   id: ThemeId;
@@ -475,6 +482,27 @@ export const ConfigPage: React.FC = () => {
 
             {/* 玻璃拟态与特效微调 */}
             <div className="setting-list" style={{ marginTop: 18 }}>
+              <div className="setting-row">
+                <div>
+                  <div className="setting-title">面板二次元字体</div>
+                  <div className="setting-desc">柔和温润的中文字体，彻底告别系统黑体生硬感</div>
+                </div>
+                <select
+                  className="anime-select"
+                  value={settings.fontPreset || 'wenkai'}
+                  onChange={(e) => {
+                    updateSettings({ fontPreset: e.target.value as FontPreset });
+                    speakMascot('字体已经换好啦，现在看起来柔和多了呢~ ✨', 'happy');
+                  }}
+                >
+                  {FONT_PRESETS.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div className="form-field">
                 <label>毛玻璃卡片不透明度：{Math.round(settings.glassOpacity * 100)}%</label>
                 <input
