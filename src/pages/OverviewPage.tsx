@@ -27,9 +27,10 @@ import {
   formatRelativeTime,
   formatRemainingDays,
   formatSpeed,
+  getCommanderName,
   getDelayLabel,
   getDelayTier,
-  getLatestDelay,
+  getGroupCurrentDelay,
   isProxyGroupType,
   isRealSubscriptionProvider,
 } from '../utils/format';
@@ -90,6 +91,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
     [proxyProviders]
   );
   const avatarSrc = settings.customAvatar || './assets/kira-mascot.jpg';
+  const commanderName = getCommanderName(settings.commanderName);
   const currentMode = config?.mode || 'rule';
   const memoryRatio = memory.oslimit > 0 ? Math.min(100, (memory.inuse / memory.oslimit) * 100) : 14;
 
@@ -121,7 +123,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
               {activeProfile.isDemo && <span className="pill-badge purple">演示体验空间</span>}
             </div>
             <h1 className="hero-title">
-              星穹观测站已就绪，<span className="gradient-text">指挥官</span>
+              星穹观测站已就绪，<span className="gradient-text">{commanderName}</span>
             </h1>
             <p className="hero-subtitle">
               当前接入 <strong className="mono">{formatCoreDisplayLabel(activeProfile, version)}</strong> · 已加载{' '}
@@ -250,8 +252,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
             ) : (
               keyGroups.map((group) => {
                 const currentNodeName = group.now || '未选择';
-                const currentNode = proxies[currentNodeName];
-                const delay = getLatestDelay(currentNode?.history ?? group.history);
+                const delay = getGroupCurrentDelay(proxies, group, settings.latencyTestUrl);
                 const tier = getDelayTier(delay);
                 const region = extractRegionTag(currentNodeName);
                 const isTesting = Boolean(testingGroups[group.name]);

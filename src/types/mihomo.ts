@@ -94,8 +94,20 @@ export interface ProxyItem {
   all?: string[];
   hidden?: boolean;
   icon?: string;
+  testUrl?: string;
+  expectedStatus?: string;
+  fixed?: string;
+  'provider-name'?: string;
+  providerName?: string;
   history: ProxyDelayHistory[];
   extra?: Record<string, { alive?: boolean; history?: ProxyDelayHistory[] }>;
+}
+
+export interface GroupTestStats {
+  success: number;
+  fail: number;
+  total: number;
+  time: string;
 }
 
 export interface ProxiesResponse {
@@ -232,6 +244,7 @@ export interface PanelSettings {
   backgroundBlur: number; // 0 - 24 px
   customWallpaper: string; // dataURL 或 URL，为空则使用内置二次元场景
   customAvatar: string; // dataURL 或 URL，为空则使用内置看板娘
+  commanderName: string;
   mascotName: string;
   compactProxyCards: boolean;
   proxyLayoutCols: ProxyLayoutCols;

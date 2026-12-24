@@ -154,8 +154,13 @@ export function classifyVoiceEvent(zhText: string): {
 }
 
 // 根据事件中文文案智能生成地道二次元日语语音台词
-export function toAnimeJapaneseLine(zhText: string): string {
-  return classifyVoiceEvent(zhText).jaLine;
+export function toAnimeJapaneseLine(zhText: string, commanderName?: string): string {
+  const line = classifyVoiceEvent(zhText).jaLine;
+  const custom = (commanderName || '').trim();
+  if (custom && custom !== '指挥官') {
+    return line.replace(/司令官/g, custom);
+  }
+  return line;
 }
 
 function pickBestVoice(voices: SpeechSynthesisVoice[], lang: VoiceLang): SpeechSynthesisVoice | null {

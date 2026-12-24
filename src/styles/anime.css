@@ -2015,11 +2015,62 @@ select {
 
 .delay-badge.interactive {
   cursor: pointer;
-  transition: transform 0.15s ease;
+  touch-action: manipulation;
+  min-height: 22px;
+  transition: transform 0.15s ease, box-shadow 0.18s ease, opacity 0.18s ease;
 }
 
-.delay-badge.interactive:hover {
+.delay-badge.interactive:hover:not(:disabled) {
   transform: scale(1.06);
+  box-shadow: 0 2px 10px rgba(56, 189, 248, 0.25);
+}
+
+.delay-badge.interactive:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.delay-badge.testing {
+  color: var(--accent-cyan);
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.16);
+  animation: delayPulse 0.9s ease-in-out infinite;
+  cursor: wait;
+}
+
+@keyframes delayPulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.group-test-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+}
+
+.group-test-summary .summary-ok {
+  color: var(--accent-green);
+}
+
+.group-test-summary .summary-fail {
+  color: var(--accent-red);
+}
+
+.group-test-summary .summary-muted,
+.group-test-summary .summary-sep {
+  color: var(--text-muted);
 }
 
 .delay-badge.excellent {

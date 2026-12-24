@@ -6,6 +6,7 @@ import type {
   MihomoConfig,
   MihomoVersion,
   ProxiesResponse,
+  ProxyItem,
   ProxyProvidersResponse,
   RuleProvidersResponse,
   RulesResponse,
@@ -14,6 +15,18 @@ import type {
 import { normalizeBaseUrl } from '../utils/format';
 
 // 真实 Mihomo (Clash.Meta) External Controller HTTP + WebSocket 客户端
+
+const DEFAULT_LATENCY_TEST_URL = 'https://www.gstatic.com/generate_204';
+
+export class MihomoHttpError extends Error {
+  public readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(`HTTP ${status}: ${message}`);
+    this.name = 'MihomoHttpError';
+    this.status = status;
+  }
+}
 
 export class MihomoClient {
   private baseUrl: string;
@@ -24,9 +37,9 @@ export class MihomoClient {
     this.secret = profile.secret.trim();
   }
 
-  private getHeaders(extra?: Record<string, string>): Record<string, string> {
+  private getHeaders(extra?: Record<string, string>, hasBody = false): Record<string, string> {
     const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
+      ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
       ...extra,
     };
     if (this.secret) {
@@ -35,24 +48,39 @@ export class MihomoClient {
     return headers;
   }
 
-  private async request<T>(path: string, init?: RequestInit): Promise<T> {
-    const res = await fetch(`${this.baseUrl}${path}`, {
-      ...init,
-      headers: this.getHeaders(init?.headers as Record<string, string> | undefined),
-    });
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw new Error(`HTTP ${res.status}: ${errText || res.statusText}`);
+  private async request<T>(path: string, init?: RequestInit, abortTimeoutMs?: number): Promise<T> {
+    let controller: AbortController | null = null;
+    let timer: number | null = null;
+    if (abortTimeoutMs && abortTimeoutMs > 0 && typeof AbortController !== 'undefined' && !init?.signal) {
+      controller = new AbortController();
+      timer = window.setTimeout(() => controller?.abort(), abortTimeoutMs);
     }
 
-    if (res.status === 204) {
-      return undefined as T;
-    }
+    try {
+      const hasBody = init?.body !== undefined && init?.body !== null;
+      const res = await fetch(`${this.baseUrl}${path}`, {
+        ...init,
+        signal: init?.signal ?? controller?.signal,
+        headers: this.getHeaders(init?.headers as Record<string, string> | undefined, hasBody),
+      });
 
-    const text = await res.text();
-    if (!text) return undefined as T;
-    return JSON.parse(text) as T;
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        throw new MihomoHttpError(res.status, errText || res.statusText);
+      }
+
+      if (res.status === 204) {
+        return undefined as T;
+      }
+
+      const text = await res.text();
+      if (!text) return undefined as T;
+      return JSON.parse(text) as T;
+    } finally {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+      }
+    }
   }
 
   public getWsUrl(path: string, params?: Record<string, string>): string {
@@ -79,6 +107,10 @@ export class MihomoClient {
     return this.request<ProxiesResponse>('/proxies');
   }
 
+  public getProxy(proxyName: string): Promise<ProxyItem> {
+    return this.request<ProxyItem>(`/proxies/${encodeURIComponent(proxyName)}`);
+  }
+
   public selectProxy(groupName: string, proxyName: string): Promise<void> {
     return this.request<void>(`/proxies/${encodeURIComponent(groupName)}`, {
       method: 'PUT',
@@ -91,12 +123,35 @@ export class MihomoClient {
     testUrl: string,
     timeout = 5000
   ): Promise<{ delay: number }> {
+    const safeUrl = (testUrl || '').trim() || DEFAULT_LATENCY_TEST_URL;
+    const safeTimeout = Number.isFinite(timeout) && timeout > 0 ? Math.round(timeout) : 5000;
     const params = new URLSearchParams({
-      url: testUrl,
-      timeout: String(timeout),
+      url: safeUrl,
+      timeout: String(safeTimeout),
     });
     return this.request<{ delay: number }>(
-      `/proxies/${encodeURIComponent(proxyName)}/delay?${params.toString()}`
+      `/proxies/${encodeURIComponent(proxyName)}/delay?${params.toString()}`,
+      undefined,
+      Math.max(safeTimeout + 5000, 10000)
+    );
+  }
+
+  public async testProviderProxyDelay(
+    providerName: string,
+    proxyName: string,
+    testUrl: string,
+    timeout = 5000
+  ): Promise<{ delay: number }> {
+    const safeUrl = (testUrl || '').trim() || DEFAULT_LATENCY_TEST_URL;
+    const safeTimeout = Number.isFinite(timeout) && timeout > 0 ? Math.round(timeout) : 5000;
+    const params = new URLSearchParams({
+      url: safeUrl,
+      timeout: String(safeTimeout),
+    });
+    return this.request<{ delay: number }>(
+      `/providers/proxies/${encodeURIComponent(providerName)}/${encodeURIComponent(proxyName)}/healthcheck?${params.toString()}`,
+      undefined,
+      Math.max(safeTimeout + 5000, 10000)
     );
   }
 
@@ -105,9 +160,11 @@ export class MihomoClient {
     testUrl: string,
     timeout = 5000
   ): Promise<Record<string, number>> {
+    const safeUrl = (testUrl || '').trim() || DEFAULT_LATENCY_TEST_URL;
+    const safeTimeout = Number.isFinite(timeout) && timeout > 0 ? Math.round(timeout) : 5000;
     const params = new URLSearchParams({
-      url: testUrl,
-      timeout: String(timeout),
+      url: safeUrl,
+      timeout: String(safeTimeout),
     });
     return this.request<Record<string, number>>(
       `/group/${encodeURIComponent(groupName)}/delay?${params.toString()}`

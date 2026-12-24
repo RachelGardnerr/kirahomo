@@ -20,7 +20,8 @@ import {
   formatSpeed,
   getDelayLabel,
   getDelayTier,
-  getLatestDelay,
+  getGroupCurrentDelay,
+  getProxyLatestDelay,
   isProxyGroupType,
 } from '../utils/format';
 
@@ -70,12 +71,14 @@ export const TopologyPage: React.FC = () => {
     connections,
     traffic,
     config,
+    settings,
     testingNodes,
     testingGroups,
     switchProxy,
     testSingleProxyDelay,
     testGroupDelay,
     refreshAll,
+    notify,
   } = useMihomo();
 
   const [filterMode, setFilterMode] = useState<TopologyFilter>('all');
@@ -310,7 +313,7 @@ export const TopologyPage: React.FC = () => {
         y,
         kind: 'group',
         emoji: g.type === 'URLTest' ? '⚡' : g.type === 'Fallback' ? '🛟' : '✨',
-        delay: getLatestDelay(proxies[g.now || '']?.history ?? g.history),
+        delay: getGroupCurrentDelay(proxies, g, settings.latencyTestUrl),
         activeConns: gStat.count,
         speed: gStat.speed,
         proxyItem: g,
@@ -343,7 +346,7 @@ export const TopologyPage: React.FC = () => {
         y,
         kind: 'exit',
         emoji: region.emoji,
-        delay: getLatestDelay(item?.history),
+        delay: getProxyLatestDelay(item, settings.latencyTestUrl),
         activeConns: eStat.count,
         speed: eStat.speed,
         proxyItem: item,
@@ -381,7 +384,16 @@ export const TopologyPage: React.FC = () => {
     }
 
     return { nodes, edges, svgWidth, svgHeight, exitNames };
-  }, [proxies, liveStats, filterMode, config?.mode, connections.length, traffic.down, traffic.up]);
+  }, [
+    proxies,
+    liveStats,
+    filterMode,
+    config?.mode,
+    connections.length,
+    traffic.down,
+    traffic.up,
+    settings.latencyTestUrl,
+  ]);
 
   const nodeMap = useMemo(() => {
     const map = new Map<string, TopoNode>();
@@ -410,9 +422,18 @@ export const TopologyPage: React.FC = () => {
   }, [selectedId, nodeMap, graph.nodes]);
 
   const handleTestAllVisibleExits = async () => {
+    if (graph.exitNames.length === 0) return;
     setTestingVisible(true);
     try {
-      await Promise.all(graph.exitNames.map((n) => testSingleProxyDelay(n)));
+      const results = await Promise.all(
+        graph.exitNames.map((n) => testSingleProxyDelay(n, { silent: true }))
+      );
+      const okCount = results.filter((d) => typeof d === 'number' && d > 0).length;
+      const failCount = results.length - okCount;
+      notify(
+        `拓扑出口测速完成：成功 ${okCount} 个，失败 ${failCount} 个`,
+        failCount === 0 ? 'success' : okCount > 0 ? 'warning' : 'error'
+      );
     } finally {
       setTestingVisible(false);
     }
@@ -776,12 +797,14 @@ export const TopologyPage: React.FC = () => {
                     {(selectedNode.proxyItem.all || []).slice(0, 14).map((member) => {
                       const isNow = selectedNode.proxyItem?.now === member;
                       const mItem = proxies[member];
-                      const mDelay = getLatestDelay(mItem?.history);
+                      const mDelay = getProxyLatestDelay(mItem, settings.latencyTestUrl);
                       const canSelect = selectedNode.proxyItem?.type === 'Selector';
+                      const isTesting = Boolean(testingNodes[member]);
                       return (
-                        <button
+                        <div
                           key={member}
-                          type="button"
+                          role="button"
+                          tabIndex={0}
                           className={`inspector-member-btn ${isNow ? 'active' : ''}`}
                           onClick={() => {
                             if (canSelect) {
@@ -790,14 +813,35 @@ export const TopologyPage: React.FC = () => {
                               testSingleProxyDelay(member);
                             }
                           }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              if (canSelect) {
+                                switchProxy(selectedNode.label, member);
+                              } else {
+                                testSingleProxyDelay(member);
+                              }
+                            }
+                          }}
                         >
                           <span className="truncate">
                             {extractRegionTag(member).emoji} {member}
                           </span>
-                          <span className={`delay-badge ${getDelayTier(mDelay)} mono`}>
-                            {testingNodes[member] ? '···' : getDelayLabel(mDelay)}
-                          </span>
-                        </button>
+                          <button
+                            type="button"
+                            className={`delay-badge interactive ${getDelayTier(mDelay)} ${
+                              isTesting ? 'testing' : ''
+                            } mono`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              testSingleProxyDelay(member);
+                            }}
+                            disabled={isTesting}
+                            title="点击单独测速"
+                          >
+                            {isTesting ? '···' : getDelayLabel(mDelay)}
+                          </button>
+                        </div>
                       );
                     })}
                   </div>

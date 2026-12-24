@@ -43,7 +43,7 @@ import type {
   ThemeId,
   VoiceLang,
 } from '../types/mihomo';
-import { formatBytes, formatCoreDisplayLabel } from '../utils/format';
+import { formatBytes, formatCoreDisplayLabel, getCommanderName } from '../utils/format';
 
 const FONT_PRESETS: Array<{ id: FontPreset; label: string; sample: string }> = [
   { id: 'wenkai', label: '🌸 霞鹜柔楷 (二次元轻小说风 · 推荐)', sample: '星穹观测站 28ms' },
@@ -327,8 +327,9 @@ export const ConfigPage: React.FC = () => {
         notify(`发现新版本 (${latestTag || shortSha})，可点击「立即更新面板」`, 'info');
         speakMascot('检测到星穹观测站有新版本发布啦！点击更新面板立刻同步吧~ ✨', 'excited');
       } else {
+        const commander = getCommanderName(settings.commanderName);
         notify(`当前 KiraHomo 面板 (v${currentVersion}) 已是最新版本 ✨`, 'success');
-        speakMascot('检查完毕！指挥官正在使用的就是最新版本的面板哦~ 🌸', 'happy');
+        speakMascot(`检查完毕！${commander}正在使用的就是最新版本的面板哦~ 🌸`, 'happy');
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : '无法连接 GitHub API';
@@ -631,7 +632,8 @@ export const ConfigPage: React.FC = () => {
                       const next = e.target.checked;
                       updateSettings({ voiceEnabled: next });
                       if (next) {
-                        speakMascot('语音播报已开启！请多多指教哦，指挥官~ ✨', 'excited', true);
+                        const commander = getCommanderName(settings.commanderName);
+                        speakMascot(`语音播报已开启！请多多指教哦，${commander}~ ✨`, 'excited', true);
                       }
                     }}
                   />
@@ -1220,14 +1222,27 @@ export const ConfigPage: React.FC = () => {
                 </label>
               </div>
 
-              <div className="form-field">
-                <label>看板娘昵称</label>
-                <input
-                  type="text"
-                  value={settings.mascotName}
-                  onChange={(e) => updateSettings({ mascotName: e.target.value })}
-                  placeholder="Kira · 星穹导航员"
-                />
+              <div className="form-row">
+                <div className="form-field">
+                  <label>指挥官名称（自定义称呼）</label>
+                  <input
+                    type="text"
+                    value={settings.commanderName ?? '指挥官'}
+                    onChange={(e) => updateSettings({ commanderName: e.target.value })}
+                    placeholder="指挥官（留空则显示默认）"
+                    maxLength={24}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>看板娘昵称</label>
+                  <input
+                    type="text"
+                    value={settings.mascotName}
+                    onChange={(e) => updateSettings({ mascotName: e.target.value })}
+                    placeholder="Kira · 星穹导航员"
+                    maxLength={32}
+                  />
+                </div>
               </div>
 
               {/* 自定义壁纸 & 看板娘上传 */}

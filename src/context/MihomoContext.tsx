@@ -10,13 +10,14 @@ import {
   createInitialDemoProxies,
 } from '../services/demoData';
 import { LIVE2D_PRESET_MODELS } from '../components/RealLive2DLoader';
-import { MihomoClient } from '../services/mihomoClient';
+import { MihomoClient, MihomoHttpError } from '../services/mihomoClient';
 import { voiceEngine } from '../services/voiceEngine';
 import type {
   BackendProfile,
   ConnectionItem,
   ConnectionsSnapshot,
   CoreChannel,
+  GroupTestStats,
   LogEntry,
   LogLevel,
   MascotMood,
@@ -32,7 +33,15 @@ import type {
   TrafficData,
   TrafficPoint,
 } from '../types/mihomo';
-import { formatClockTime, getLatestDelay, isRealSubscriptionProvider } from '../utils/format';
+import {
+  findNodeProviderName,
+  formatClockTime,
+  getCommanderName,
+  getProxyLatestDelay,
+  isProxyGroupType,
+  isRealSubscriptionProvider,
+  mergeProxiesWithProviders,
+} from '../utils/format';
 
 const STORAGE_PROFILES_KEY = 'kirahomo_profiles_v1';
 const STORAGE_ACTIVE_PROFILE_KEY = 'kirahomo_active_profile_v1';
@@ -82,6 +91,7 @@ export const DEFAULT_SETTINGS: PanelSettings = {
   backgroundBlur: 14,
   customWallpaper: '',
   customAvatar: '',
+  commanderName: '指挥官',
   mascotName: 'Kira · 星穹导航员',
   compactProxyCards: false,
   proxyLayoutCols: 1,
@@ -105,6 +115,11 @@ interface MascotState {
   mood: MascotMood;
   message: string;
   pulseCount: number;
+}
+
+interface SingleDelayTestOptions {
+  providerName?: string;
+  silent?: boolean;
 }
 
 interface MihomoContextValue {
@@ -137,6 +152,7 @@ interface MihomoContextValue {
   ruleProviders: Record<string, RuleProvider>;
   testingNodes: Record<string, boolean>;
   testingGroups: Record<string, boolean>;
+  groupTestStats: Record<string, GroupTestStats>;
 
   // 日志与配置
   logs: LogEntry[];
@@ -148,8 +164,8 @@ interface MihomoContextValue {
   // 核心操作
   refreshAll: () => Promise<void>;
   switchProxy: (groupName: string, proxyName: string) => Promise<void>;
-  testSingleProxyDelay: (proxyName: string) => Promise<number | null>;
-  testGroupDelay: (groupName: string) => Promise<void>;
+  testSingleProxyDelay: (proxyName: string, options?: SingleDelayTestOptions) => Promise<number | null>;
+  testGroupDelay: (groupName: string) => Promise<GroupTestStats | null>;
   updateProxyProvider: (name: string) => Promise<void>;
   healthCheckProxyProvider: (name: string) => Promise<void>;
   updateAllProxyProviders: () => Promise<void>;
@@ -276,6 +292,104 @@ const POKE_LINES: Array<{ text: string; mood: MascotMood }> = [
   { text: 'Fake-IP 结界全开中，广告追踪休想靠近一步！🛡️', mood: 'happy' },
 ];
 
+async function runWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<R>
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const workerCount = Math.max(1, Math.min(limit, items.length));
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < items.length) {
+        const idx = cursor++;
+        results[idx] = await worker(items[idx]);
+      }
+    })
+  );
+  return results;
+}
+
+function findProviderProxyMeta(
+  proxyName: string,
+  providers: Record<string, ProxyProvider>
+): { item: ProxyItem; providerName?: string } | null {
+  const list = Object.values(providers || {});
+  for (const prov of list) {
+    if ((prov.vehicleType || '').toLowerCase() === 'compatible') continue;
+    const found = (prov.proxies || []).find((p) => p?.name === proxyName);
+    if (found) {
+      return { item: found, providerName: found['provider-name'] || prov.name };
+    }
+  }
+  for (const prov of list) {
+    if ((prov.vehicleType || '').toLowerCase() !== 'compatible') continue;
+    const found = (prov.proxies || []).find((p) => p?.name === proxyName);
+    if (found) {
+      return { item: found, providerName: found['provider-name'] || undefined };
+    }
+  }
+  return null;
+}
+
+function applyDelayEntriesToProxies(
+  prev: Record<string, ProxyItem>,
+  updates: Array<{ name: string; delay: number; providerName?: string }>,
+  testUrl: string,
+  ts: string,
+  providersSnapshot: Record<string, ProxyProvider>
+): Record<string, ProxyItem> {
+  if (updates.length === 0) return prev;
+  const next = { ...prev };
+  const cleanUrl = (testUrl || '').trim() || 'https://www.gstatic.com/generate_204';
+
+  for (const { name, delay, providerName } of updates) {
+    const safeDelay = Number.isFinite(delay) && delay > 0 ? Math.round(delay) : 0;
+    const existing = next[name];
+    let base: ProxyItem;
+    if (existing) {
+      base = existing;
+    } else {
+      const fromProvider = findProviderProxyMeta(name, providersSnapshot);
+      base = fromProvider
+        ? {
+            ...fromProvider.item,
+            history: Array.isArray(fromProvider.item.history) ? fromProvider.item.history : [],
+            providerName: providerName || fromProvider.providerName,
+          }
+        : {
+            name,
+            type: 'Proxy',
+            history: [],
+            ...(providerName ? { providerName } : {}),
+          };
+    }
+
+    const prevExtraBucket = base.extra?.[cleanUrl];
+    const nextExtraHistory = [
+      ...(prevExtraBucket?.history || []).slice(-4),
+      { time: ts, delay: safeDelay },
+    ];
+
+    next[name] = {
+      ...base,
+      providerName: base.providerName || providerName,
+      alive: safeDelay > 0,
+      history: [...(base.history || []).slice(-4), { time: ts, delay: safeDelay }],
+      extra: {
+        ...(base.extra || {}),
+        [cleanUrl]: {
+          alive: safeDelay > 0,
+          history: nextExtraHistory,
+        },
+      },
+    };
+  }
+  return next;
+}
+
 export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const initialState = useMemo(() => resolveInitialUrlBackend(loadStoredProfiles()), []);
   const [profiles, setProfiles] = useState<BackendProfile[]>(initialState.profiles);
@@ -307,6 +421,7 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const [testingNodes, setTestingNodes] = useState<Record<string, boolean>>({});
   const [testingGroups, setTestingGroups] = useState<Record<string, boolean>>({});
+  const [groupTestStats, setGroupTestStats] = useState<Record<string, GroupTestStats>>({});
 
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [logsPaused, setLogsPaused] = useState(false);
@@ -314,22 +429,62 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const [mascot, setMascot] = useState<MascotState>({
+  const [mascot, setMascot] = useState<MascotState>(() => ({
     mood: 'happy',
-    message: '欢迎回到星穹观测站！所有星轨代理链路已准备就绪~ ✨',
+    message: `欢迎回到星穹观测站，${getCommanderName(settings.commanderName)}！所有星轨代理链路已准备就绪~ ✨`,
     pulseCount: 0,
-  });
+  }));
 
   const demoSimRef = useRef<DemoSimulator>(new DemoSimulator());
   const prevConnTrafficRef = useRef<Map<string, { up: number; down: number; time: number }>>(new Map());
   const connectionsPausedRef = useRef(connectionsPaused);
   const logsPausedRef = useRef(logsPaused);
   const settingsRef = useRef(settings);
+  const proxiesRef = useRef(proxies);
+  const proxyProvidersRef = useRef(proxyProviders);
+  const testingNodeCountsRef = useRef<Map<string, number>>(new Map());
   const pokeIndexRef = useRef(0);
 
   connectionsPausedRef.current = connectionsPaused;
   logsPausedRef.current = logsPaused;
   settingsRef.current = settings;
+  proxiesRef.current = proxies;
+  proxyProvidersRef.current = proxyProviders;
+
+  const beginTestingNodes = useCallback((names: string[]) => {
+    if (names.length === 0) return;
+    const unique = Array.from(new Set(names));
+    for (const name of unique) {
+      testingNodeCountsRef.current.set(name, (testingNodeCountsRef.current.get(name) || 0) + 1);
+    }
+    setTestingNodes((prev) => {
+      const next = { ...prev };
+      for (const name of unique) next[name] = true;
+      return next;
+    });
+  }, []);
+
+  const endTestingNodes = useCallback((names: string[]) => {
+    if (names.length === 0) return;
+    const unique = Array.from(new Set(names));
+    const finished: string[] = [];
+    for (const name of unique) {
+      const left = Math.max(0, (testingNodeCountsRef.current.get(name) || 1) - 1);
+      if (left === 0) {
+        testingNodeCountsRef.current.delete(name);
+        finished.push(name);
+      } else {
+        testingNodeCountsRef.current.set(name, left);
+      }
+    }
+    if (finished.length > 0) {
+      setTestingNodes((prev) => {
+        const next = { ...prev };
+        for (const name of finished) next[name] = false;
+        return next;
+      });
+    }
+  }, []);
 
   const client = useMemo(
     () => (activeProfile.isDemo ? null : new MihomoClient(activeProfile)),
@@ -371,7 +526,7 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setToasts((prev) => [...prev.slice(-3), { id, type, message }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3600);
+    }, 4200);
   }, []);
 
   const speakMascot = useCallback(
@@ -407,10 +562,11 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const touchMascot = useCallback(
     (zone: 'head' | 'ear' | 'body') => {
+      const commander = getCommanderName(settingsRef.current.commanderName);
       if (zone === 'head') {
         const lines = [
-          '诶嘿嘿~ 指挥官摸头好舒服呀，呆毛都要翘起来啦！💗',
-          '被温柔摸头了！星轨能量瞬间回复 100% 呢~ ✨',
+          `诶嘿嘿~ ${commander}摸头好舒服呀，呆毛都要翘起来啦！💗`,
+          `被${commander}温柔摸头了！星轨能量瞬间回复 100% 呢~ ✨`,
         ];
         speakMascot(lines[pokeIndexRef.current % lines.length], 'excited');
         pokeIndexRef.current += 1;
@@ -432,7 +588,8 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const testVoice = useCallback(() => {
     const cur = settingsRef.current;
-    const msg = '指挥官你好！我是星穹导航员 Kira，语音播报系统运行正常哦~ ✨';
+    const commander = getCommanderName(cur.commanderName);
+    const msg = `${commander}你好！我是星穹导航员 Kira，语音播报系统运行正常哦~ ✨`;
     setMascot((prev) => ({
       mood: 'excited',
       message: msg,
@@ -521,7 +678,14 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setConnectionStatus('connected');
       setConnectionError(null);
       setVersion(DEMO_VERSION);
-      setProxies((prev) => (Object.keys(prev).length > 0 ? prev : createInitialDemoProxies().proxies));
+      setProxies((prev) =>
+        Object.keys(prev).length > 0
+          ? prev
+          : mergeProxiesWithProviders(
+              createInitialDemoProxies().proxies,
+              DEMO_PROXY_PROVIDERS.providers
+            )
+      );
       setProxyProviders(DEMO_PROXY_PROVIDERS.providers);
       setRules(DEMO_RULES.rules);
       setRuleProviders(DEMO_RULE_PROVIDERS.providers);
@@ -534,25 +698,30 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setConnectionError(null);
 
     try {
-      const [ver, px, cfg, rl] = await Promise.all([
+      // 并行拉取 /proxies 与 /providers/proxies（兼容 Mihomo v1.19.28+ 不再将 provider 节点并入 /proxies）
+      const [ver, px, cfg, rl, pProv, rProv] = await Promise.all([
         client.getVersion(),
         client.getProxies(),
         client.getConfigs(),
         client.getRules(),
+        client
+          .getProxyProviders()
+          .catch(() => ({ providers: {} as Record<string, ProxyProvider> })),
+        client
+          .getRuleProviders()
+          .catch(() => ({ providers: {} as Record<string, RuleProvider> })),
       ]);
+
+      const rawProviders = pProv.providers || {};
+      const mergedProxies = mergeProxiesWithProviders(px.proxies || {}, rawProviders);
+
       setVersion(ver);
-      setProxies(px.proxies || {});
+      setProxyProviders(rawProviders);
+      setProxies(mergedProxies);
       setConfig(cfg);
       setRules(rl.rules || []);
+      setRuleProviders(rProv.providers || {});
       setConnectionStatus('connected');
-
-      // Providers 独立容错拉取（部分旧内核可能未开启）
-      const [pProv, rProv] = await Promise.allSettled([
-        client.getProxyProviders(),
-        client.getRuleProviders(),
-      ]);
-      setProxyProviders(pProv.status === 'fulfilled' ? pProv.value.providers || {} : {});
-      setRuleProviders(rProv.status === 'fulfilled' ? rProv.value.providers || {} : {});
     } catch (err) {
       const msg = err instanceof Error ? err.message : '无法连接到 Mihomo 后端';
       setConnectionStatus('error');
@@ -565,12 +734,18 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     setTrafficHistory([]);
     setConnections([]);
+    setGroupTestStats({});
     prevConnTrafficRef.current.clear();
 
     if (activeProfile.isDemo) {
       demoSimRef.current = new DemoSimulator();
       setVersion(DEMO_VERSION);
-      setProxies(createInitialDemoProxies().proxies);
+      setProxies(
+        mergeProxiesWithProviders(
+          createInitialDemoProxies().proxies,
+          DEMO_PROXY_PROVIDERS.providers
+        )
+      );
       setProxyProviders(DEMO_PROXY_PROVIDERS.providers);
       setRules(DEMO_RULES.rules);
       setRuleProviders(DEMO_RULE_PROVIDERS.providers);
@@ -614,6 +789,7 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     // 真实 Mihomo 后端模式
     setLogs([]);
     setProxies({});
+    setProxyProviders({});
     setRules([]);
     refreshAll();
 
@@ -675,7 +851,8 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const targetGroup = prev[groupName];
           if (!targetGroup) return prev;
           const targetNode = prev[proxyName];
-          const delay = getLatestDelay(targetNode?.history) ?? 35;
+          const delay =
+            getProxyLatestDelay(targetNode, settingsRef.current.latencyTestUrl) ?? 35;
           return {
             ...prev,
             [groupName]: {
@@ -709,16 +886,31 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const testSingleProxyDelay = useCallback(
-    async (proxyName: string): Promise<number | null> => {
-      setTestingNodes((prev) => ({ ...prev, [proxyName]: true }));
+    async (proxyName: string, options?: SingleDelayTestOptions): Promise<number | null> => {
+      const silent = Boolean(options?.silent);
+      // 防止手动快速连点同一节点重复发请求
+      if (!silent && (testingNodeCountsRef.current.get(proxyName) || 0) > 0) {
+        return null;
+      }
+
+      const testUrl =
+        (settingsRef.current.latencyTestUrl || '').trim() ||
+        'https://www.gstatic.com/generate_204';
+      const timeout = settingsRef.current.latencyTimeout || 5000;
+
+      beginTestingNodes([proxyName]);
       try {
         if (activeProfile.isDemo) {
-          await new Promise((r) => setTimeout(r, 260 + Math.random() * 420));
+          await new Promise((r) => setTimeout(r, 240 + Math.random() * 380));
+          const existing = proxiesRef.current[proxyName];
+          const isGroup = Boolean(existing && isProxyGroupType(existing.type));
           const simulated =
-            proxyName === 'REJECT'
+            proxyName === 'REJECT' || proxyName === 'REJECT-DROP'
               ? 0
               : proxyName === 'DIRECT'
               ? 10 + Math.floor(Math.random() * 14)
+              : isGroup
+              ? 24 + Math.floor(Math.random() * 38)
               : proxyName.includes('香港')
               ? 22 + Math.floor(Math.random() * 26)
               : proxyName.includes('日本') || proxyName.includes('东京') || proxyName.includes('大阪')
@@ -727,121 +919,368 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               ? 55 + Math.floor(Math.random() * 48)
               : 135 + Math.floor(Math.random() * 120);
 
-          setProxies((prev) => {
-            const item = prev[proxyName];
-            if (!item) return prev;
-            return {
-              ...prev,
-              [proxyName]: {
-                ...item,
-                alive: simulated > 0,
-                history: [...(item.history || []).slice(-4), { time: new Date().toISOString(), delay: simulated }],
-              },
-            };
-          });
-          if (simulated > 0 && simulated < 60) {
-            speakMascot(`哇！「${proxyName}」只要 ${simulated}ms，飞一般的光速呢！⚡`, 'excited');
+          const ts = new Date().toISOString();
+          setProxies((prev) =>
+            applyDelayEntriesToProxies(
+              prev,
+              [{ name: proxyName, delay: simulated, providerName: options?.providerName }],
+              testUrl,
+              ts,
+              proxyProvidersRef.current
+            )
+          );
+          if (!silent) {
+            if (simulated > 0) {
+              notify(`「${proxyName}」测速成功：${simulated} ms`, 'success');
+              if (simulated < 60) {
+                speakMascot(`哇！「${proxyName}」只要 ${simulated}ms，飞一般的光速呢！⚡`, 'excited');
+              }
+            } else {
+              notify(`「${proxyName}」测速超时或不可用`, 'warning');
+            }
           }
           return simulated;
         }
 
         if (!client) return null;
-        const res = await client.testProxyDelay(
-          proxyName,
-          settings.latencyTestUrl,
-          settings.latencyTimeout
+
+        const existing = proxiesRef.current[proxyName];
+        const isGroup = Boolean(existing && isProxyGroupType(existing.type));
+        let resolvedProvider =
+          options?.providerName ||
+          (!isGroup
+            ? findNodeProviderName(proxyName, proxiesRef.current, proxyProvidersRef.current)
+            : undefined);
+
+        const isNotFoundErr = (err: unknown) =>
+          err instanceof MihomoHttpError && err.status === 404;
+
+        let delay = 0;
+
+        if (!isGroup && resolvedProvider) {
+          // Mihomo v1.19.28+ Provider 单节点优先走 /providers/proxies/{provider}/{proxy}/healthcheck
+          try {
+            const res = await client.testProviderProxyDelay(
+              resolvedProvider,
+              proxyName,
+              testUrl,
+              timeout
+            );
+            delay = typeof res?.delay === 'number' && res.delay > 0 ? res.delay : 0;
+          } catch (err) {
+            if (isNotFoundErr(err)) {
+              const fallbackRes = await client.testProxyDelay(proxyName, testUrl, timeout);
+              delay =
+                typeof fallbackRes?.delay === 'number' && fallbackRes.delay > 0
+                  ? fallbackRes.delay
+                  : 0;
+            } else {
+              throw err;
+            }
+          }
+        } else {
+          try {
+            const res = await client.testProxyDelay(proxyName, testUrl, timeout);
+            delay = typeof res?.delay === 'number' && res.delay > 0 ? res.delay : 0;
+          } catch (err) {
+            if (isNotFoundErr(err) && !isGroup) {
+              // 兜底：若该单节点来自 proxy-providers（但尚未在本地找到归属），拉取一次 providers 后走 healthcheck
+              let providersMap = proxyProvidersRef.current;
+              let matchedProv = findNodeProviderName(proxyName, proxiesRef.current, providersMap);
+              if (!matchedProv) {
+                const fresh = await client.getProxyProviders().catch(() => null);
+                if (fresh?.providers) {
+                  providersMap = fresh.providers;
+                  proxyProvidersRef.current = fresh.providers;
+                  setProxyProviders(fresh.providers);
+                  const merged = mergeProxiesWithProviders(proxiesRef.current, fresh.providers);
+                  proxiesRef.current = merged;
+                  setProxies(merged);
+                  matchedProv = findNodeProviderName(proxyName, merged, fresh.providers);
+                }
+              }
+              if (matchedProv) {
+                resolvedProvider = matchedProv;
+                const provRes = await client.testProviderProxyDelay(
+                  matchedProv,
+                  proxyName,
+                  testUrl,
+                  timeout
+                );
+                delay =
+                  typeof provRes?.delay === 'number' && provRes.delay > 0 ? provRes.delay : 0;
+              } else {
+                throw err;
+              }
+            } else {
+              throw err;
+            }
+          }
+        }
+
+        const ts = new Date().toISOString();
+        setProxies((prev) =>
+          applyDelayEntriesToProxies(
+            prev,
+            [{ name: proxyName, delay, providerName: resolvedProvider }],
+            testUrl,
+            ts,
+            proxyProvidersRef.current
+          )
         );
-        const delay = res.delay ?? 0;
-        setProxies((prev) => {
-          const item = prev[proxyName];
-          if (!item) return prev;
-          return {
-            ...prev,
-            [proxyName]: {
-              ...item,
-              alive: delay > 0,
-              history: [...(item.history || []).slice(-4), { time: new Date().toISOString(), delay }],
-            },
-          };
-        });
+        if (!silent) {
+          if (delay > 0) {
+            notify(`「${proxyName}」测速成功：${delay} ms`, 'success');
+            if (delay < 80) {
+              speakMascot(`哇！「${proxyName}」只要 ${delay}ms，飞一般的光速呢！⚡`, 'excited');
+            }
+          } else {
+            notify(`「${proxyName}」测速超时或不可用`, 'warning');
+          }
+        }
         return delay;
       } catch {
-        setProxies((prev) => {
-          const item = prev[proxyName];
-          if (!item) return prev;
-          return {
-            ...prev,
-            [proxyName]: {
-              ...item,
-              alive: false,
-              history: [...(item.history || []).slice(-4), { time: new Date().toISOString(), delay: 0 }],
-            },
-          };
-        });
+        const ts = new Date().toISOString();
+        setProxies((prev) =>
+          applyDelayEntriesToProxies(
+            prev,
+            [{ name: proxyName, delay: 0, providerName: options?.providerName }],
+            testUrl,
+            ts,
+            proxyProvidersRef.current
+          )
+        );
+        if (!silent) {
+          notify(`「${proxyName}」测速超时或失败`, 'warning');
+        }
         return 0;
       } finally {
-        setTestingNodes((prev) => ({ ...prev, [proxyName]: false }));
+        endTestingNodes([proxyName]);
       }
     },
-    [activeProfile.isDemo, client, settings.latencyTestUrl, settings.latencyTimeout, speakMascot]
+    [
+      activeProfile.isDemo,
+      beginTestingNodes,
+      client,
+      endTestingNodes,
+      notify,
+      speakMascot,
+    ]
   );
 
   const testGroupDelay = useCallback(
-    async (groupName: string) => {
-      const group = proxies[groupName];
-      if (!group || !group.all) return;
+    async (groupName: string): Promise<GroupTestStats | null> => {
+      const group = proxiesRef.current[groupName];
+      const members = Array.from(new Set(group?.all || []));
+      if (!group || members.length === 0) {
+        notify(`「${groupName}」暂无可测速节点`, 'info');
+        return null;
+      }
+
+      const testUrl =
+        (settingsRef.current.latencyTestUrl || '').trim() ||
+        'https://www.gstatic.com/generate_204';
+      const timeout = settingsRef.current.latencyTimeout || 5000;
 
       setTestingGroups((prev) => ({ ...prev, [groupName]: true }));
-      speakMascot(`正在向「${groupName}」全部节点发射星光测速脉冲~ ⚡`, 'testing');
+      beginTestingNodes(members);
+      speakMascot(`正在向「${groupName}」全部 ${members.length} 个节点发射星光测速脉冲~ ⚡`, 'testing');
+
+      const reportGroupStats = (finalResults: Record<string, number>): GroupTestStats => {
+        let success = 0;
+        let fail = 0;
+        for (const name of members) {
+          if ((finalResults[name] ?? 0) > 0) {
+            success += 1;
+          } else {
+            fail += 1;
+          }
+        }
+        const stats: GroupTestStats = {
+          success,
+          fail,
+          total: members.length,
+          time: new Date().toISOString(),
+        };
+        setGroupTestStats((prev) => ({ ...prev, [groupName]: stats }));
+
+        if (fail === 0) {
+          notify(`「${groupName}」全组测速完成：成功 ${success} 个，失败 0 个`, 'success');
+          speakMascot(
+            `「${groupName}」全组测速大功告成！成功 ${success} 个，失败 0 个，挑选一颗最亮的星轨吧~ 🌟`,
+            'happy'
+          );
+        } else if (success > 0) {
+          notify(`「${groupName}」全组测速完成：成功 ${success} 个，失败 ${fail} 个`, 'warning');
+          speakMascot(
+            `「${groupName}」测速完成！成功 ${success} 个，失败 ${fail} 个，超时节点已为你标出哦~ ✨`,
+            'happy'
+          );
+        } else {
+          notify(`「${groupName}」全组测速失败：成功 0 个，失败 ${fail} 个`, 'error');
+          speakMascot(
+            `唔……「${groupName}」全部节点均超时（成功 0 个，失败 ${fail} 个），请检查网络或测速 URL 哦！`,
+            'alert'
+          );
+        }
+        return stats;
+      };
 
       try {
+        const finalResults: Record<string, number> = {};
+
         if (activeProfile.isDemo) {
-          await Promise.all(group.all.map((name) => testSingleProxyDelay(name)));
-          notify(`「${groupName}」全组测速完成`, 'success');
-          speakMascot(`「${groupName}」测速大功告成！挑选一颗最亮的星轨吧~ 🌟`, 'happy');
-          return;
+          const pairs = await runWithConcurrency(members, 8, async (name) => {
+            const d = await testSingleProxyDelay(name, { silent: true });
+            return [name, d && d > 0 ? d : 0] as const;
+          });
+          for (const [name, d] of pairs) {
+            finalResults[name] = d;
+          }
+          return reportGroupStats(finalResults);
         }
 
-        if (!client) return;
-        try {
-          const resultMap = await client.testGroupDelay(
-            groupName,
-            settings.latencyTestUrl,
-            settings.latencyTimeout
-          );
-          const ts = new Date().toISOString();
-          setProxies((prev) => {
-            const next = { ...prev };
-            for (const [nodeName, delay] of Object.entries(resultMap)) {
-              if (next[nodeName]) {
-                next[nodeName] = {
-                  ...next[nodeName],
-                  alive: delay > 0,
-                  history: [...(next[nodeName].history || []).slice(-4), { time: ts, delay }],
-                };
-              }
-            }
-            return next;
-          });
-        } catch {
-          // 降级为逐节点并发测速
-          await Promise.all(group.all.map((name) => testSingleProxyDelay(name)));
+        if (!client) return null;
+
+        // 若尚未加载 providers，先补拉一次以保证单节点元数据与 providerName 完整
+        if (Object.keys(proxyProvidersRef.current).length === 0) {
+          const freshProviders = await client.getProxyProviders().catch(() => null);
+          if (freshProviders?.providers && Object.keys(freshProviders.providers).length > 0) {
+            proxyProvidersRef.current = freshProviders.providers;
+            setProxyProviders(freshProviders.providers);
+            const merged = mergeProxiesWithProviders(proxiesRef.current, freshProviders.providers);
+            proxiesRef.current = merged;
+            setProxies(merged);
+          }
         }
-        notify(`「${groupName}」测速完成`, 'success');
-        speakMascot(`「${groupName}」全部节点延迟已刷新完成！✨`, 'happy');
+
+        const builtinSkipSet = new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE']);
+        const singleNodeMembers = members.filter((name) => {
+          if (builtinSkipSet.has(name.toUpperCase())) return false;
+          const item = proxiesRef.current[name];
+          return !(item && isProxyGroupType(item.type));
+        });
+
+        try {
+          const resultMap = (await client.testGroupDelay(groupName, testUrl, timeout)) || {};
+          const ts = new Date().toISOString();
+          const immediateUpdates: Array<{ name: string; delay: number }> = [];
+
+          for (const [nodeName, rawDelay] of Object.entries(resultMap)) {
+            const delay = typeof rawDelay === 'number' && rawDelay > 0 ? rawDelay : 0;
+            finalResults[nodeName] = delay;
+            if (delay > 0) {
+              immediateUpdates.push({ name: nodeName, delay });
+            }
+          }
+
+          if (immediateUpdates.length > 0) {
+            setProxies((prev) =>
+              applyDelayEntriesToProxies(
+                prev,
+                immediateUpdates,
+                testUrl,
+                ts,
+                proxyProvidersRef.current
+              )
+            );
+          }
+
+          // 安全兜底：若策略组包含单节点，但 /group/:name/delay 仅返回了嵌套策略组而没有任何单节点结果，则自动并发补测所有单节点
+          const singleSucceededCount = singleNodeMembers.filter(
+            (name) => (finalResults[name] ?? 0) > 0
+          ).length;
+
+          if (singleNodeMembers.length > 0 && singleSucceededCount === 0) {
+            const probed = await runWithConcurrency(singleNodeMembers, 8, async (name) => {
+              const d = await testSingleProxyDelay(name, { silent: true });
+              return [name, d && d > 0 ? d : 0] as const;
+            });
+            for (const [name, d] of probed) {
+              finalResults[name] = d;
+            }
+          }
+
+          // 将本组中未返回正延迟的其余成员统一标记为超时 (delay: 0)，避免保留过期延迟或一直显示“未测速”
+          const failedUpdates: Array<{ name: string; delay: number }> = [];
+          for (const name of members) {
+            if (!((finalResults[name] ?? 0) > 0)) {
+              finalResults[name] = 0;
+              failedUpdates.push({ name, delay: 0 });
+            }
+          }
+          if (failedUpdates.length > 0) {
+            const failTs = new Date().toISOString();
+            setProxies((prev) =>
+              applyDelayEntriesToProxies(
+                prev,
+                failedUpdates,
+                testUrl,
+                failTs,
+                proxyProvidersRef.current
+              )
+            );
+          }
+        } catch (err) {
+          if (err instanceof MihomoHttpError && err.status === 504) {
+            // Mihomo 返回 504 表示组内全部节点均超时，统一标记失败
+            const failTs = new Date().toISOString();
+            const failedUpdates = members.map((name) => {
+              finalResults[name] = 0;
+              return { name, delay: 0 };
+            });
+            setProxies((prev) =>
+              applyDelayEntriesToProxies(
+                prev,
+                failedUpdates,
+                testUrl,
+                failTs,
+                proxyProvidersRef.current
+              )
+            );
+          } else {
+            // 降级为逐节点限流并发测速（支持单节点 provider healthcheck 与嵌套策略组）
+            const probed = await runWithConcurrency(members, 8, async (name) => {
+              const d = await testSingleProxyDelay(name, { silent: true });
+              return [name, d && d > 0 ? d : 0] as const;
+            });
+            for (const [name, d] of probed) {
+              finalResults[name] = d;
+            }
+          }
+        }
+
+        // 同步策略组最新的自动选中项（如 URLTest / Fallback 测速后切换了最快节点）
+        const freshGroup = await client.getProxy(groupName).catch(() => null);
+        if (freshGroup) {
+          setProxies((prev) => {
+            const cur = prev[groupName];
+            if (!cur) return prev;
+            return {
+              ...prev,
+              [groupName]: {
+                ...cur,
+                now: freshGroup.now ?? cur.now,
+                fixed: freshGroup.fixed,
+              },
+            };
+          });
+        }
+
+        return reportGroupStats(finalResults);
       } finally {
+        endTestingNodes(members);
         setTestingGroups((prev) => ({ ...prev, [groupName]: false }));
       }
     },
     [
-      proxies,
       activeProfile.isDemo,
+      beginTestingNodes,
       client,
-      settings.latencyTestUrl,
-      settings.latencyTimeout,
-      testSingleProxyDelay,
+      endTestingNodes,
       notify,
       speakMascot,
+      testSingleProxyDelay,
     ]
   );
 
@@ -1043,7 +1482,8 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         global: '全局星轨模式',
         direct: '直连清风模式',
       };
-      speakMascot(`结界切换为【${labels[mode]}】！一切听从指挥官安排~ ✨`, 'happy');
+      const commander = getCommanderName(settingsRef.current.commanderName);
+      speakMascot(`结界切换为【${labels[mode]}】！一切听从${commander}安排~ ✨`, 'happy');
     },
     [updateConfig, speakMascot]
   );
@@ -1296,6 +1736,7 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     ruleProviders,
     testingNodes,
     testingGroups,
+    groupTestStats,
     logs,
     logsPaused,
     setLogsPaused,

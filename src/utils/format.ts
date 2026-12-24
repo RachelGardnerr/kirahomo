@@ -1,6 +1,11 @@
-import type { BackendProfile, MihomoVersion, ProxyProvider } from '../types/mihomo';
+import type { BackendProfile, MihomoVersion, ProxyDelayHistory, ProxyItem, ProxyProvider } from '../types/mihomo';
 
 // 格式化与二次元风格辅助函数
+
+export function getCommanderName(name?: string): string {
+  const cleaned = (name || '').trim();
+  return cleaned || '指挥官';
+}
 
 // 将默认的「本地 Mihomo 内核」后端名称动态显示为当前实际运行的核心版本
 export function formatCoreDisplayLabel(
@@ -92,10 +97,165 @@ export function formatRemainingDays(unixSeconds?: number): string | null {
   return `剩余 ${diffDays} 天`;
 }
 
+function getLastHistoryEntry(history?: ProxyDelayHistory[]): { timeMs: number; delay: number } | null {
+  if (!history || history.length === 0) return null;
+  const last = history[history.length - 1];
+  if (typeof last.delay !== 'number') return null;
+  const parsed = last.time ? Date.parse(last.time) : 0;
+  return {
+    timeMs: Number.isFinite(parsed) ? parsed : 0,
+    delay: last.delay,
+  };
+}
+
 export function getLatestDelay(history?: { delay: number }[]): number | null {
   if (!history || history.length === 0) return null;
   const last = history[history.length - 1];
   return typeof last.delay === 'number' ? last.delay : null;
+}
+
+// 兼容 Mihomo extra[testUrl].history 与 history 字段，优先取时间戳最新的延迟记录
+export function getProxyLatestDelay(item?: ProxyItem | null, preferredUrl?: string): number | null {
+  if (!item) return null;
+  const baseEntry = getLastHistoryEntry(item.history);
+  const cleanUrl = (preferredUrl || '').trim();
+  const preferredEntry =
+    cleanUrl && item.extra?.[cleanUrl]?.history
+      ? getLastHistoryEntry(item.extra[cleanUrl].history)
+      : null;
+
+  if (preferredEntry && baseEntry) {
+    return preferredEntry.timeMs >= baseEntry.timeMs ? preferredEntry.delay : baseEntry.delay;
+  }
+  if (preferredEntry) return preferredEntry.delay;
+  if (baseEntry) return baseEntry.delay;
+
+  if (item.extra) {
+    let newest: { timeMs: number; delay: number } | null = null;
+    for (const bucket of Object.values(item.extra)) {
+      const entry = getLastHistoryEntry(bucket?.history);
+      if (entry && (!newest || entry.timeMs >= newest.timeMs)) {
+        newest = entry;
+      }
+    }
+    if (newest) return newest.delay;
+  }
+  return null;
+}
+
+// 解析策略组当前生效节点的延迟（支持嵌套策略组链并避免空 history 阻断回退）
+export function getGroupCurrentDelay(
+  proxies: Record<string, ProxyItem>,
+  group?: ProxyItem | null,
+  preferredUrl?: string
+): number | null {
+  if (!group) return null;
+  const visited = new Set<string>([group.name]);
+  let cursor: ProxyItem | undefined = group;
+  for (let depth = 0; depth < 8; depth += 1) {
+    const nextName: string | undefined = cursor?.now;
+    if (!nextName || visited.has(nextName)) break;
+    visited.add(nextName);
+    const nextItem: ProxyItem | undefined = proxies[nextName];
+    if (!nextItem) break;
+    const nextDelay = getProxyLatestDelay(nextItem, preferredUrl);
+    if (nextDelay !== null) return nextDelay;
+    if (isProxyGroupType(nextItem.type)) {
+      cursor = nextItem;
+      continue;
+    }
+    break;
+  }
+  return getProxyLatestDelay(group, preferredUrl);
+}
+
+// 合并 GET /proxies 与 GET /providers/proxies（兼容 Mihomo v1.19.28+ 不再把 provider 节点混入 /proxies 的变更）
+export function mergeProxiesWithProviders(
+  rawProxies: Record<string, ProxyItem>,
+  rawProviders: Record<string, ProxyProvider>
+): Record<string, ProxyItem> {
+  const merged: Record<string, ProxyItem> = {};
+  for (const [name, item] of Object.entries(rawProxies || {})) {
+    merged[name] = {
+      ...item,
+      history: Array.isArray(item.history) ? item.history : [],
+      providerName: item.providerName || item['provider-name'],
+    };
+  }
+
+  const providers = Object.values(rawProviders || {});
+  const nonCompatibleProviders = providers.filter(
+    (p) => (p.vehicleType || '').toLowerCase() !== 'compatible'
+  );
+  const compatibleProviders = providers.filter(
+    (p) => (p.vehicleType || '').toLowerCase() === 'compatible'
+  );
+
+  // 第一轮：合入所有 HTTP / File / Inline provider 节点并标记 providerName（供单节点测速路由至 healthcheck）
+  for (const provider of nonCompatibleProviders) {
+    for (const node of provider.proxies || []) {
+      if (!node || !node.name) continue;
+      const provName = node['provider-name'] || provider.name;
+      const existing = merged[node.name];
+      if (!existing) {
+        merged[node.name] = {
+          ...node,
+          history: Array.isArray(node.history) ? node.history : [],
+          providerName: provName,
+        };
+      } else if (!isProxyGroupType(existing.type)) {
+        const existingLast = getLastHistoryEntry(existing.history);
+        const nodeLast = getLastHistoryEntry(node.history);
+        const pickNodeHistory =
+          Boolean(nodeLast) && (!existingLast || nodeLast!.timeMs > existingLast.timeMs);
+        merged[node.name] = {
+          ...node,
+          ...existing,
+          type: existing.type || node.type,
+          udp: existing.udp ?? node.udp,
+          tfo: existing.tfo ?? node.tfo,
+          alive: pickNodeHistory ? node.alive : existing.alive ?? node.alive,
+          history: pickNodeHistory ? node.history : existing.history,
+          extra: { ...(node.extra || {}), ...(existing.extra || {}) },
+          providerName: existing.providerName || provName,
+        };
+      }
+    }
+  }
+
+  // 第二轮：兜底补齐 Compatible 内联集合中尚未出现在 /proxies 的节点
+  for (const provider of compatibleProviders) {
+    for (const node of provider.proxies || []) {
+      if (!node || !node.name || merged[node.name]) continue;
+      merged[node.name] = {
+        ...node,
+        history: Array.isArray(node.history) ? node.history : [],
+        providerName: node['provider-name'] || undefined,
+      };
+    }
+  }
+
+  return merged;
+}
+
+export function findNodeProviderName(
+  nodeName: string,
+  proxies: Record<string, ProxyItem>,
+  proxyProviders: Record<string, ProxyProvider>
+): string | undefined {
+  const existing = proxies[nodeName];
+  if (existing && !isProxyGroupType(existing.type)) {
+    const direct = existing.providerName || existing['provider-name'];
+    if (direct) return direct;
+  }
+
+  const providers = Object.values(proxyProviders || {});
+  for (const provider of providers) {
+    if ((provider.vehicleType || '').toLowerCase() === 'compatible') continue;
+    const found = (provider.proxies || []).find((p) => p?.name === nodeName);
+    if (found) return found['provider-name'] || provider.name;
+  }
+  return undefined;
 }
 
 export type DelayTier = 'excellent' | 'good' | 'fair' | 'slow' | 'timeout' | 'unknown';

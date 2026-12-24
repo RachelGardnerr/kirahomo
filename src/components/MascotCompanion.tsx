@@ -3,6 +3,7 @@ import { MessageCircle, Sparkles, UserSquare2, Volume2, VolumeX, X } from 'lucid
 import { useMihomo } from '../context/MihomoContext';
 import { toAnimeJapaneseLine } from '../services/voiceEngine';
 import type { MascotMood } from '../types/mihomo';
+import { getCommanderName } from '../utils/format';
 import { AnimeLive2DStage } from './AnimeLive2DStage';
 import { RealLive2DLoader } from './RealLive2DLoader';
 
@@ -36,8 +37,10 @@ export const MascotCompanion: React.FC = () => {
 
   if (!settings.showMascot) return null;
 
+  const commanderName = getCommanderName(settings.commanderName);
   const moodInfo = MOOD_BADGE[mascot.mood] || MOOD_BADGE.happy;
-  const jaLine = settings.voiceLang === 'ja' ? toAnimeJapaneseLine(mascot.message) : null;
+  const jaLine =
+    settings.voiceLang === 'ja' ? toAnimeJapaneseLine(mascot.message, commanderName) : null;
 
   const handleTouch = (zone: 'head' | 'ear' | 'body') => {
     setBubbleOpen(true);
@@ -48,7 +51,7 @@ export const MascotCompanion: React.FC = () => {
     const next = !settings.voiceEnabled;
     updateSettings({ voiceEnabled: next });
     if (next) {
-      speakMascot('语音播报已开启！指挥官，听得见我的声音吗？✨', 'excited', true);
+      speakMascot(`语音播报已开启！${commanderName}，听得见我的声音吗？✨`, 'excited', true);
     }
   };
 

@@ -17,7 +17,8 @@ import {
   extractRegionTag,
   getDelayLabel,
   getDelayTier,
-  getLatestDelay,
+  getGroupCurrentDelay,
+  getProxyLatestDelay,
   isProxyGroupType,
   isRealSubscriptionProvider,
 } from '../utils/format';
@@ -34,6 +35,7 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
     proxyProviders,
     testingNodes,
     testingGroups,
+    groupTestStats,
     settings,
     updateSettings,
     switchProxy,
@@ -91,7 +93,7 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
         return false;
       }
       if (onlyAlive) {
-        const delay = getLatestDelay(node?.history);
+        const delay = getProxyLatestDelay(node, settings.latencyTestUrl);
         if (delay !== null && delay <= 0) return false;
       }
       return true;
@@ -101,8 +103,8 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
 
     return [...filtered].sort((a, b) => {
       if (sortMode === 'name-asc') return a.localeCompare(b, 'zh-CN');
-      const da = getLatestDelay(proxies[a]?.history);
-      const db = getLatestDelay(proxies[b]?.history);
+      const da = getProxyLatestDelay(proxies[a], settings.latencyTestUrl);
+      const db = getProxyLatestDelay(proxies[b], settings.latencyTestUrl);
       const valA = da === null || da <= 0 ? 99999 : da;
       const valB = db === null || db <= 0 ? 99999 : db;
       return valA - valB;
@@ -212,8 +214,9 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
               : collapsed[group.name] ?? true;
 
             const isTestingGroup = Boolean(testingGroups[group.name]);
+            const lastTestStats = groupTestStats[group.name];
             const canSelect = group.type === 'Selector';
-            const nowDelay = getLatestDelay(proxies[group.now || '']?.history ?? group.history);
+            const nowDelay = getGroupCurrentDelay(proxies, group, settings.latencyTestUrl);
             const nowTier = getDelayTier(nowDelay);
             const isTwoColCollapsed = layoutCols === 2 && isCollapsed;
 
@@ -246,9 +249,18 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
                         <span className={`delay-badge ${nowTier} mono`}>
                           {getDelayLabel(nowDelay)}
                         </span>
-                        <span className="two-col-count mono" title={`${group.all?.length || 0} 个节点`}>
-                          {group.all?.length || 0}项
-                        </span>
+                        {lastTestStats ? (
+                          <span
+                            className="two-col-count mono"
+                            title={`最近全组测速：成功 ${lastTestStats.success} 个，失败 ${lastTestStats.fail} 个`}
+                          >
+                            ✓{lastTestStats.success}/✕{lastTestStats.fail}
+                          </span>
+                        ) : (
+                          <span className="two-col-count mono" title={`${group.all?.length || 0} 个节点`}>
+                            {group.all?.length || 0}项
+                          </span>
+                        )}
                       </div>
                       <div className="proxy-group-actions" onClick={(e) => e.stopPropagation()}>
                         <button
@@ -293,6 +305,18 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
                         <span className={`delay-badge ${nowTier} mono`}>
                           {getDelayLabel(nowDelay)}
                         </span>
+                        {lastTestStats && (
+                          <span
+                            className="group-test-summary mono"
+                            title={`全组测速统计：共 ${lastTestStats.total} 个，成功 ${lastTestStats.success} 个，失败 ${lastTestStats.fail} 个`}
+                          >
+                            <span className="summary-ok">成功 {lastTestStats.success}</span>
+                            <span className="summary-sep">·</span>
+                            <span className={lastTestStats.fail > 0 ? 'summary-fail' : 'summary-muted'}>
+                              失败 {lastTestStats.fail}
+                            </span>
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -331,7 +355,7 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
                       members.map((nodeName) => {
                         const node = proxies[nodeName];
                         const isSelected = group.now === nodeName;
-                        const delay = getLatestDelay(node?.history);
+                        const delay = getProxyLatestDelay(node, settings.latencyTestUrl);
                         const tier = getDelayTier(delay);
                         const isTesting = Boolean(testingNodes[nodeName]);
                         const region = extractRegionTag(nodeName);
@@ -351,7 +375,7 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
                             }}
                             title={
                               canSelect
-                                ? `点击将「${group.name}」切换为 ${nodeName}`
+                                ? `点击将「${group.name}」切换为 ${nodeName}（点击右侧延迟标签可单独测速）`
                                 : `${group.type} 自动选择组 · 点击测速此节点`
                             }
                           >
@@ -371,7 +395,9 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
 
                               <button
                                 type="button"
-                                className={`delay-badge interactive ${tier} mono`}
+                                className={`delay-badge interactive ${tier} ${
+                                  isTesting ? 'testing' : ''
+                                } mono`}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   testSingleProxyDelay(nodeName);

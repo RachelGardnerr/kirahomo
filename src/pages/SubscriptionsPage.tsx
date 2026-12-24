@@ -21,7 +21,7 @@ import {
   formatRemainingDays,
   getDelayLabel,
   getDelayTier,
-  getLatestDelay,
+  getProxyLatestDelay,
   isRealSubscriptionProvider,
 } from '../utils/format';
 
@@ -30,6 +30,7 @@ export const SubscriptionsPage: React.FC = () => {
     proxyProviders,
     proxies,
     testingNodes,
+    settings,
     updateProxyProvider,
     healthCheckProxyProvider,
     updateAllProxyProviders,
@@ -333,7 +334,7 @@ export const SubscriptionsPage: React.FC = () => {
                       <div className="proxy-nodes-grid compact sub-nodes-grid">
                         {subNodes.map((node) => {
                           const liveNode = proxies[node.name] || node;
-                          const delay = getLatestDelay(liveNode.history);
+                          const delay = getProxyLatestDelay(liveNode, settings.latencyTestUrl);
                           const tier = getDelayTier(delay);
                           const isTesting = Boolean(testingNodes[node.name]);
                           const region = extractRegionTag(node.name);
@@ -342,7 +343,9 @@ export const SubscriptionsPage: React.FC = () => {
                             <div
                               key={`${prov.name}-${node.name}`}
                               className="proxy-node-card readonly"
-                              onClick={() => testSingleProxyDelay(node.name)}
+                              onClick={() =>
+                                testSingleProxyDelay(node.name, { providerName: prov.name })
+                              }
                               title="点击单独测速"
                             >
                               <div className="node-top-row">
@@ -354,9 +357,20 @@ export const SubscriptionsPage: React.FC = () => {
                                   <span className="protocol-tag mono">{liveNode.type}</span>
                                   {liveNode.udp && <span className="udp-tag mono">UDP</span>}
                                 </div>
-                                <span className={`delay-badge ${tier} mono`}>
+                                <button
+                                  type="button"
+                                  className={`delay-badge interactive ${tier} ${
+                                    isTesting ? 'testing' : ''
+                                  } mono`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    testSingleProxyDelay(node.name, { providerName: prov.name });
+                                  }}
+                                  disabled={isTesting}
+                                  title="点击单独测速"
+                                >
                                   {isTesting ? '···' : getDelayLabel(delay)}
-                                </span>
+                                </button>
                               </div>
                             </div>
                           );
