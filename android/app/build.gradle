@@ -5,7 +5,7 @@ plugins {
 }
 
 def pkgFile = file('../../package.json')
-def appVerName = '1.5.0'
+def appVerName = '1.5.1'
 if (pkgFile.exists()) {
     def pkg = new JsonSlurper().parseText(pkgFile.text)
     if (pkg.version) {
