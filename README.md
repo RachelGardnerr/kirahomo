@@ -63,12 +63,13 @@ secret: "your-strong-secret"
 # 远程拉取 KiraHomo 二次元面板
 external-ui: ui
 external-ui-name: kirahomo
-external-ui-url: "https://github.com/<YOUR_USERNAME>/<YOUR_REPO>/archive/refs/heads/gh-pages.zip"
+external-ui-url: "https://github.com/RachelGardnerr/kirahomo/archive/refs/heads/gh-pages.zip"
 ```
 
 > **提示**：
 > - 务必使用 **`gh-pages.zip`**（已编译的静态产物分支），不要直接填写 `main.zip`（源码分支）。
-> - 如果服务器直连 GitHub 较慢，可在 `external-ui-url` 前加上你信任的 GitHub 下载加速前缀。
+> - 如果服务器直连 GitHub 较慢，可在 `external-ui-url` 前加上你信任的 GitHub 下载加速前缀（例如 `https://ghfast.top/https://github.com/RachelGardnerr/kirahomo/archive/refs/heads/gh-pages.zip`）。
+> - 在线预览（GitHub Pages，开启后即可直接访问体验演示模式）：`https://rachelgardnerr.github.io/kirahomo/`
 > - 启动或重启 Mihomo 后，浏览器访问 `http://127.0.0.1:9090/ui/kirahomo/`（若未设置 `external-ui-name` 则访问 `http://127.0.0.1:9090/ui/`）即可打开面板。
 > - 也支持通过 URL 参数自动填入后端连接信息：
 >   `http://127.0.0.1:9090/ui/kirahomo/?host=127.0.0.1&port=9090&secret=your-strong-secret`
@@ -81,8 +82,8 @@ external-ui-url: "https://github.com/<YOUR_USERNAME>/<YOUR_REPO>/archive/refs/he
 
 ```bash
 # 1. 克隆源码仓库
-git clone https://github.com/<YOUR_USERNAME>/<YOUR_REPO>.git
-cd <YOUR_REPO>
+git clone https://github.com/RachelGardnerr/kirahomo.git
+cd kirahomo
 
 # 2. 安装依赖
 npm install
