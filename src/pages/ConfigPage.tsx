@@ -18,6 +18,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import { CoreUpdateCard } from '../components/CoreUpdateCard';
 import { LIVE2D_PRESET_MODELS } from '../components/RealLive2DLoader';
 import { useMihomo } from '../context/MihomoContext';
 import type { FontPreset, LogLevel, MascotMode, ProxyMode, ThemeId, VoiceLang } from '../types/mihomo';
@@ -578,6 +579,9 @@ export const ConfigPage: React.FC = () => {
               </button>
             </div>
           </section>
+
+          {/* Mihomo 核心版本检测与更新（内置官方 / liuran001 / 自定义链接） */}
+          <CoreUpdateCard />
 
           {/* 面板版本与在线更新 */}
           <section className="panel-card glass-card">

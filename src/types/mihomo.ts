@@ -15,6 +15,8 @@ export type ThemeId =
 export type MascotMode = 'live2d' | 'portrait';
 export type VoiceLang = 'zh' | 'ja';
 export type FontPreset = 'wenkai' | 'maru' | 'misans' | 'xiaowei';
+export type CoreSourceId = 'official' | 'liuran001' | 'custom';
+export type CoreChannel = 'auto' | 'release' | 'alpha';
 
 export interface BackendProfile {
   id: string;
@@ -199,6 +201,11 @@ export interface PanelSettings {
   mascotName: string;
   compactProxyCards: boolean;
   swipeNavEnabled: boolean;
+  coreSource: CoreSourceId;
+  coreChannel: CoreChannel;
+  customCoreRepo: string;
+  customCoreDownloadUrl: string;
+  githubMirrorPrefix: string;
   autoRefreshInterval: number; // ms
 }
 

@@ -202,6 +202,34 @@ export class MihomoClient {
     return this.request<void>('/upgrade/ui', { method: 'POST' });
   }
 
+  public upgradeCore(options?: {
+    channel?: 'auto' | 'release' | 'alpha';
+    force?: boolean;
+    customUrl?: string;
+  }): Promise<void> {
+    const params = new URLSearchParams();
+    if (options?.channel && options.channel !== 'auto') {
+      params.set('channel', options.channel);
+    }
+    if (options?.force) {
+      params.set('force', 'true');
+    }
+    const cleanUrl = options?.customUrl?.trim();
+    if (cleanUrl) {
+      params.set('url', cleanUrl);
+    }
+    const query = params.toString();
+    const path = query ? `/upgrade?${query}` : '/upgrade';
+    return this.request<void>(path, {
+      method: 'POST',
+      body: JSON.stringify(
+        cleanUrl
+          ? { path: cleanUrl, payload: cleanUrl, url: cleanUrl }
+          : { path: '', payload: '' }
+      ),
+    });
+  }
+
   // WebSocket 实时订阅
   public subscribeTraffic(onData: (data: TrafficData) => void, onError?: () => void): () => void {
     const ws = new WebSocket(this.getWsUrl('/traffic'));

@@ -16,6 +16,7 @@ import type {
   BackendProfile,
   ConnectionItem,
   ConnectionsSnapshot,
+  CoreChannel,
   LogEntry,
   LogLevel,
   MascotMood,
@@ -79,6 +80,11 @@ export const DEFAULT_SETTINGS: PanelSettings = {
   mascotName: 'Kira · 星穹导航员',
   compactProxyCards: false,
   swipeNavEnabled: true,
+  coreSource: 'official',
+  coreChannel: 'release',
+  customCoreRepo: '',
+  customCoreDownloadUrl: '',
+  githubMirrorPrefix: '',
   autoRefreshInterval: 1000,
 };
 
@@ -151,6 +157,11 @@ interface MihomoContextValue {
   flushDns: () => Promise<void>;
   upgradeGeo: () => Promise<void>;
   upgradeUI: () => Promise<boolean>;
+  upgradeCore: (options?: {
+    channel?: CoreChannel;
+    force?: boolean;
+    customUrl?: string;
+  }) => Promise<boolean>;
   restartCore: () => Promise<void>;
 
   // 个性化设置 & 看板娘 & 语音 & Toast
@@ -1088,6 +1099,48 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [activeProfile.isDemo, client, notify, speakMascot]);
 
+  const upgradeCore = useCallback(
+    async (options?: {
+      channel?: CoreChannel;
+      force?: boolean;
+      customUrl?: string;
+    }): Promise<boolean> => {
+      speakMascot('正在向 Mihomo 核心发送升级指令，请稍候片刻哦~ ⚡', 'testing');
+      if (activeProfile.isDemo) {
+        await new Promise((r) => setTimeout(r, 950));
+        notify(
+          options?.customUrl
+            ? '演示模式：已模拟发送自定义核心链接升级指令'
+            : `演示模式：已模拟发送 POST /upgrade (${options?.channel || 'auto'}) 升级指令`,
+          'success'
+        );
+        speakMascot('演示核心升级完成！接入真实 Mihomo 后端即可执行实际内核热更新~ ✨', 'excited');
+        return true;
+      }
+      if (!client) return false;
+      try {
+        await client.upgradeCore(options);
+        notify('Mihomo 核心升级指令已成功执行，核心将自动重启生效', 'success');
+        speakMascot('太棒了！Mihomo 核心升级成功，正在重新点火启动中~ 🌟', 'excited');
+        window.setTimeout(() => {
+          refreshAll();
+        }, 3500);
+        return true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '未知错误';
+        if (msg.toLowerCase().includes('already using latest')) {
+          notify('当前核心已是对应渠道的最新版本（可开启“强制覆盖”重新安装）', 'info');
+          speakMascot('内核回复说当前已经是最新版本啦！如果要重装可以勾选强制覆盖哦~', 'happy');
+        } else {
+          notify(`核心升级失败：${msg}`, 'error');
+          speakMascot('核心升级遇到了一点小阻力，请检查网络或尝试使用自定义下载包替换哦！', 'alert');
+        }
+        return false;
+      }
+    },
+    [activeProfile.isDemo, client, notify, refreshAll, speakMascot]
+  );
+
   const restartCore = useCallback(async () => {
     if (activeProfile.isDemo) {
       notify('内核已重启 (演示)', 'success');
@@ -1229,6 +1282,7 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     flushDns,
     upgradeGeo,
     upgradeUI,
+    upgradeCore,
     restartCore,
     settings,
     updateSettings,
