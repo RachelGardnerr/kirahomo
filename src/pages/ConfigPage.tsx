@@ -6,6 +6,7 @@ import {
   CloudDownload,
   Copy,
   Database,
+  Download,
   ExternalLink,
   Image as ImageIcon,
   Music,
@@ -16,6 +17,7 @@ import {
   RotateCcw,
   Shield,
   Sliders,
+  Smartphone,
   Sparkles,
   Trash2,
   Upload,
@@ -43,6 +45,16 @@ import type {
   ThemeId,
   VoiceLang,
 } from '../types/mihomo';
+import {
+  applyGithubMirrorUrl,
+  compareSemver,
+  fetchLatestAppRelease,
+  getInstalledAppVersion,
+  hasNativeApkInstaller,
+  isKiraAndroidApp,
+  openExternalUrl,
+  type AppUpdateProgressEvent,
+} from '../utils/appBridge';
 import { formatBytes, formatCoreDisplayLabel, getCommanderName } from '../utils/format';
 
 const FONT_PRESETS: Array<{ id: FontPreset; label: string; sample: string }> = [
@@ -260,6 +272,12 @@ export const ConfigPage: React.FC = () => {
     notify('已清空全部自定义声音文件', 'info');
   };
 
+  const isAndroidApp = isKiraAndroidApp();
+  const nativeApkInstallerReady = hasNativeApkInstaller();
+  const currentVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.1';
+  const installedAppVersion = isAndroidApp ? getInstalledAppVersion(currentVersion) : currentVersion;
+  const currentBuildTime = typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : '';
+
   const [checkingPanel, setCheckingPanel] = useState(false);
   const [upgradingPanel, setUpgradingPanel] = useState(false);
   const [panelUpgradedReady, setPanelUpgradedReady] = useState(false);
@@ -268,15 +286,74 @@ export const ConfigPage: React.FC = () => {
     sha: string;
     date: string;
     hasUpdate: boolean;
+    htmlUrl?: string;
+    apkName?: string;
+    apkUrl?: string;
+    apkSize?: number;
     error?: string;
   } | null>(null);
+  const [appUpdateProgress, setAppUpdateProgress] = useState<AppUpdateProgressEvent | null>(() =>
+    isAndroidApp && typeof window !== 'undefined' && window.KiraNativeApp?.isDownloading?.()
+      ? { state: 'downloading', progress: 0, message: '正在后台下载安装包...' }
+      : null
+  );
+  const appAutoCheckedRef = useRef(false);
 
-  const currentVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.0';
-  const currentBuildTime = typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : '';
+  const isAppDownloading = appUpdateProgress?.state === 'downloading';
 
-  const handleCheckPanelUpdate = async () => {
+  // 注册 Android 原生 APK 下载与安装进度回调
+  useEffect(() => {
+    if (!isAndroidApp || typeof window === 'undefined') return;
+    const handler = (evt: AppUpdateProgressEvent) => {
+      if (!evt || !evt.state) return;
+      setAppUpdateProgress(evt);
+      if (evt.state === 'installing') {
+        notify('APK 下载完成，正在呼起系统安装器...', 'success');
+        speakMascot('新版 APP 安装包已经下载好啦，确认安装就可以升级咯~ ✨', 'excited');
+      } else if (evt.state === 'permission') {
+        notify('请在系统设置中允许 KiraHomo 安装未知应用，授权返回后将自动继续安装', 'warning');
+      } else if (evt.state === 'error') {
+        notify(`APP 更新失败：${evt.message || '请稍后重试或改用浏览器下载'}`, 'error');
+      }
+    };
+    window.__kiraAppUpdateCallback = handler;
+    return () => {
+      if (window.__kiraAppUpdateCallback === handler) {
+        delete window.__kiraAppUpdateCallback;
+      }
+    };
+  }, [isAndroidApp, notify, speakMascot]);
+
+  const handleCheckPanelUpdate = async (silent = false) => {
     setCheckingPanel(true);
     try {
+      if (isAndroidApp) {
+        const rel = await fetchLatestAppRelease(PANEL_REPO);
+        const hasUpdate = compareSemver(rel.tag, installedAppVersion) > 0;
+        const nextInfo = {
+          tag: rel.tag,
+          sha: rel.tag,
+          date: rel.date,
+          hasUpdate,
+          htmlUrl: rel.htmlUrl,
+          apkName: rel.apkName,
+          apkUrl: rel.apkUrl,
+          apkSize: rel.apkSize,
+        };
+        setRemotePanelInfo(nextInfo);
+        if (!silent) {
+          if (hasUpdate) {
+            notify(`发现新版 APP (${rel.tag})，可点击「立即更新 APP」下载安装`, 'info');
+            speakMascot(`检测到 KiraHomo APP 有新版本 ${rel.tag} 发布啦！点击更新 APP 立刻升级吧~ ✨`, 'excited');
+          } else {
+            const commander = getCommanderName(settings.commanderName);
+            notify(`当前 KiraHomo APP (v${installedAppVersion}) 已是最新版本 ✨`, 'success');
+            speakMascot(`检查完毕！${commander}正在使用的就是最新版本的 APP 哦~ 🌸`, 'happy');
+          }
+        }
+        return nextInfo;
+      }
+
       const [releaseRes, commitRes] = await Promise.allSettled([
         fetch(`https://api.github.com/repos/${PANEL_REPO}/releases/latest`, {
           headers: { Accept: 'application/vnd.github+json' },
@@ -317,26 +394,112 @@ export const ConfigPage: React.FC = () => {
 
       const localTs = currentBuildTime ? new Date(currentBuildTime).getTime() : 0;
       const remoteTs = remoteDate ? new Date(remoteDate).getTime() : 0;
-      const normalizedRemoteTag = latestTag.replace(/^v/i, '');
-      const hasNewerTag = Boolean(normalizedRemoteTag && normalizedRemoteTag !== currentVersion);
+      const hasNewerTag = Boolean(latestTag && compareSemver(latestTag, currentVersion) > 0);
       const hasNewerBuild = Boolean(remoteTs && localTs && remoteTs - localTs > 180_000);
       const hasUpdate = hasNewerTag || hasNewerBuild;
 
-      setRemotePanelInfo({ tag: latestTag || undefined, sha: shortSha, date: remoteDate, hasUpdate });
-      if (hasUpdate) {
-        notify(`发现新版本 (${latestTag || shortSha})，可点击「立即更新面板」`, 'info');
-        speakMascot('检测到星穹观测站有新版本发布啦！点击更新面板立刻同步吧~ ✨', 'excited');
-      } else {
-        const commander = getCommanderName(settings.commanderName);
-        notify(`当前 KiraHomo 面板 (v${currentVersion}) 已是最新版本 ✨`, 'success');
-        speakMascot(`检查完毕！${commander}正在使用的就是最新版本的面板哦~ 🌸`, 'happy');
+      const nextInfo = {
+        tag: latestTag || undefined,
+        sha: shortSha,
+        date: remoteDate,
+        hasUpdate,
+      };
+      setRemotePanelInfo(nextInfo);
+      if (!silent) {
+        if (hasUpdate) {
+          notify(`发现新版本 (${latestTag || shortSha})，可点击「立即更新面板」`, 'info');
+          speakMascot('检测到星穹观测站有新版本发布啦！点击更新面板立刻同步吧~ ✨', 'excited');
+        } else {
+          const commander = getCommanderName(settings.commanderName);
+          notify(`当前 KiraHomo 面板 (v${currentVersion}) 已是最新版本 ✨`, 'success');
+          speakMascot(`检查完毕！${commander}正在使用的就是最新版本的面板哦~ 🌸`, 'happy');
+        }
       }
+      return nextInfo;
     } catch (err) {
       const msg = err instanceof Error ? err.message : '无法连接 GitHub API';
-      setRemotePanelInfo({ sha: '', date: '', hasUpdate: false, error: msg });
-      notify(`检查远程版本失败：${msg}`, 'warning');
+      const errInfo = { sha: '', date: '', hasUpdate: false, error: msg };
+      if (!silent) {
+        setRemotePanelInfo(errInfo);
+        notify(`检查远程版本失败：${msg}`, 'warning');
+      }
+      return errInfo;
     } finally {
       setCheckingPanel(false);
+    }
+  };
+
+  // APP 模式下进入设置页自动静默检测一次最新版本
+  useEffect(() => {
+    if (!isAndroidApp || appAutoCheckedRef.current) return;
+    appAutoCheckedRef.current = true;
+    void handleCheckPanelUpdate(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAndroidApp]);
+
+  const handleBrowserDownloadApk = () => {
+    const rawUrl =
+      remotePanelInfo?.apkUrl ||
+      remotePanelInfo?.htmlUrl ||
+      `https://github.com/${PANEL_REPO}/releases/latest`;
+    const effectiveUrl = applyGithubMirrorUrl(rawUrl, settings.githubMirrorPrefix);
+    openExternalUrl(effectiveUrl);
+  };
+
+  const handleUpdateApp = async () => {
+    if (isAppDownloading) {
+      notify('正在下载新版 APK 安装包，请稍候...', 'info');
+      return;
+    }
+
+    let info = remotePanelInfo;
+    if (!info || info.error || !info.hasUpdate) {
+      info = await handleCheckPanelUpdate(true);
+    }
+
+    if (!info || info.error) {
+      notify(
+        `检测 APP 新版本失败：${info?.error || '无法连接 GitHub'}，请检查网络或打开 Releases 手动下载`,
+        'warning'
+      );
+      return;
+    }
+
+    if (!info.hasUpdate) {
+      const commander = getCommanderName(settings.commanderName);
+      notify(`当前 KiraHomo APP (v${installedAppVersion}) 已是最新版本 ✨`, 'success');
+      speakMascot(`${commander}当前安装的已经是最新的 KiraHomo APP 啦~ 🌸`, 'happy');
+      return;
+    }
+
+    if (!info.apkUrl) {
+      notify(`最新版本 ${info.tag || ''} 暂未提供 APK 资产，已为你打开 Releases 页面`, 'warning');
+      openExternalUrl(info.htmlUrl || `https://github.com/${PANEL_REPO}/releases`);
+      return;
+    }
+
+    const effectiveUrl = applyGithubMirrorUrl(info.apkUrl, settings.githubMirrorPrefix);
+    const apkName = info.apkName || `KiraHomo-${info.tag || 'latest'}.apk`;
+
+    if (nativeApkInstallerReady && window.KiraNativeApp?.downloadAndInstallApk) {
+      setAppUpdateProgress({
+        state: 'downloading',
+        progress: 0,
+        downloadedBytes: 0,
+        totalBytes: info.apkSize || 0,
+        message: '正在启动应用内下载...',
+      });
+      const started = window.KiraNativeApp.downloadAndInstallApk(effectiveUrl, apkName);
+      if (!started) {
+        setAppUpdateProgress(null);
+        notify('原生下载器繁忙或暂不可用，已切换为浏览器下载 APK', 'warning');
+        openExternalUrl(effectiveUrl);
+      } else {
+        notify(`开始下载新版安装包 ${apkName}`, 'info');
+      }
+    } else {
+      notify(`正在通过系统浏览器下载新版安装包 ${apkName}`, 'info');
+      openExternalUrl(effectiveUrl);
     }
   };
 
@@ -898,15 +1061,36 @@ export const ConfigPage: React.FC = () => {
               <button type="button" className="btn-secondary" onClick={upgradeGeo}>
                 <Shield size={14} /> 更新 GEO 库
               </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={handleUpgradeUI}
-                disabled={upgradingPanel}
-              >
-                <CloudDownload size={14} className={upgradingPanel ? 'spin-icon' : ''} />{' '}
-                {upgradingPanel ? '更新面板中...' : '更新面板'}
-              </button>
+              {isAndroidApp ? (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={handleUpdateApp}
+                  disabled={isAppDownloading || checkingPanel}
+                >
+                  <Smartphone size={14} className={isAppDownloading ? 'spin-icon' : ''} />{' '}
+                  {isAppDownloading
+                    ? `更新 APP 中${
+                        typeof appUpdateProgress?.progress === 'number' &&
+                        appUpdateProgress.progress > 0
+                          ? ` (${appUpdateProgress.progress}%)`
+                          : '...'
+                      }`
+                    : checkingPanel
+                    ? '检测 APP 更新...'
+                    : '更新 APP'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={handleUpgradeUI}
+                  disabled={upgradingPanel}
+                >
+                  <CloudDownload size={14} className={upgradingPanel ? 'spin-icon' : ''} />{' '}
+                  {upgradingPanel ? '更新面板中...' : '更新面板'}
+                </button>
+              )}
               <button type="button" className="btn-danger" onClick={restartCore}>
                 <Power size={14} /> 重启核心
               </button>
@@ -916,20 +1100,38 @@ export const ConfigPage: React.FC = () => {
           {/* Mihomo 核心版本检测与更新（内置官方 / liuran001 / 自定义链接） */}
           <CoreUpdateCard />
 
-          {/* 面板版本与在线更新 */}
+          {/* 面板 / APP 版本与在线更新 */}
           <section className="panel-card glass-card">
             <div className="panel-card-header">
               <div className="panel-title-wrap">
-                <CloudDownload size={18} className="accent-cyan-icon" />
+                {isAndroidApp ? (
+                  <Smartphone size={18} className="accent-cyan-icon" />
+                ) : (
+                  <CloudDownload size={18} className="accent-cyan-icon" />
+                )}
                 <div>
-                  <h2>更新 KiraHomo 面板 ✨</h2>
-                  <p>调用 Mihomo 原生接口 (POST /upgrade/ui) 一键拉取最新面板</p>
+                  <h2>{isAndroidApp ? '更新 KiraHomo APP 📱' : '更新 KiraHomo 面板 ✨'}</h2>
+                  <p>
+                    {isAndroidApp
+                      ? '已检测到 Android 独立客户端，自动检查 GitHub Releases 新版 APK 并支持应用内下载安装'
+                      : '调用 Mihomo 原生接口 (POST /upgrade/ui) 一键拉取最新面板'}
+                  </p>
                 </div>
               </div>
-              <span className="pill-badge cyan mono">v{currentVersion}</span>
+              <span className="pill-badge cyan mono">
+                {isAndroidApp ? `APP v${installedAppVersion}` : `v${currentVersion}`}
+              </span>
             </div>
 
             <div className="panel-update-meta">
+              {isAndroidApp && (
+                <div className="update-meta-row">
+                  <span>当前运行环境</span>
+                  <strong className="mono">
+                    Android 独立 APP ({nativeApkInstallerReady ? '支持应用内直装' : '浏览器下载更新'})
+                  </strong>
+                </div>
+              )}
               <div className="update-meta-row">
                 <span>当前本地构建</span>
                 <strong className="mono">{formatBuildTime(currentBuildTime)}</strong>
@@ -946,7 +1148,9 @@ export const ConfigPage: React.FC = () => {
                   <div className="update-status-inline">
                     <strong className="mono">{formatBuildTime(remotePanelInfo.date)}</strong>
                     {remotePanelInfo.hasUpdate ? (
-                      <span className="pill-badge pink">发现新版本</span>
+                      <span className="pill-badge pink">
+                        {isAndroidApp ? '发现新版 APP' : '发现新版本'}
+                      </span>
                     ) : (
                       <span className="mini-tag active">
                         <CheckCircle2 size={11} /> 已是最新
@@ -955,14 +1159,97 @@ export const ConfigPage: React.FC = () => {
                   </div>
                 </div>
               )}
+              {isAndroidApp && remotePanelInfo && !remotePanelInfo.error && remotePanelInfo.apkName && (
+                <div className="update-meta-row">
+                  <span>最新 APK 安装包</span>
+                  <strong className="mono">
+                    {remotePanelInfo.apkName}
+                    {remotePanelInfo.apkSize ? ` (${formatBytes(remotePanelInfo.apkSize)})` : ''}
+                  </strong>
+                </div>
+              )}
+              {isAndroidApp && settings.githubMirrorPrefix?.trim() && (
+                <div className="update-meta-row">
+                  <span>APK 下载镜像加速</span>
+                  <strong className="mono">{settings.githubMirrorPrefix.trim()}</strong>
+                </div>
+              )}
               {remotePanelInfo?.error && (
                 <div className="probe-banner fail">
-                  <span>远程版本检测失败：{remotePanelInfo.error}（仍可直接点击下方按钮让 Mihomo 拉取更新）</span>
+                  <span>
+                    {isAndroidApp
+                      ? `检测 APP 新版本失败：${remotePanelInfo.error}（可点击下方 GitHub Releases 手动查看下载）`
+                      : `远程版本检测失败：${remotePanelInfo.error}（仍可直接点击下方按钮让 Mihomo 拉取更新）`}
+                  </span>
                 </div>
               )}
             </div>
 
-            {panelUpgradedReady && (
+            {isAndroidApp && appUpdateProgress?.state === 'downloading' && (
+              <div className="app-update-progress">
+                <div className="app-update-progress-meta">
+                  <span>{appUpdateProgress.message || '正在下载新版 APK 安装包...'}</span>
+                  <strong className="mono">
+                    {typeof appUpdateProgress.progress === 'number'
+                      ? `${Math.max(0, Math.min(100, appUpdateProgress.progress))}%`
+                      : '...'}
+                    {appUpdateProgress.downloadedBytes
+                      ? ` · ${formatBytes(appUpdateProgress.downloadedBytes)}${
+                          appUpdateProgress.totalBytes && appUpdateProgress.totalBytes > 0
+                            ? ` / ${formatBytes(appUpdateProgress.totalBytes)}`
+                            : ''
+                        }`
+                      : ''}
+                  </strong>
+                </div>
+                <div className="app-update-progress-bar">
+                  <div
+                    className="app-update-progress-fill"
+                    style={{
+                      width: `${Math.max(
+                        6,
+                        Math.min(100, appUpdateProgress.progress ?? 0)
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {isAndroidApp && appUpdateProgress?.state === 'installing' && (
+              <div className="probe-banner ok panel-ready-banner">
+                <CheckCircle2 size={15} />
+                <span>
+                  {appUpdateProgress.message ||
+                    'APK 安装包已下载完毕，正在呼起系统安装器，请按提示完成升级！'}
+                </span>
+              </div>
+            )}
+
+            {isAndroidApp && appUpdateProgress?.state === 'permission' && (
+              <div className="probe-banner warn panel-ready-banner">
+                <span>
+                  {appUpdateProgress.message ||
+                    '请在系统设置中允许 KiraHomo「安装未知应用」，授权返回后将自动继续安装'}
+                </span>
+              </div>
+            )}
+
+            {isAndroidApp && appUpdateProgress?.state === 'error' && (
+              <div className="probe-banner fail panel-ready-banner">
+                <span>{appUpdateProgress.message || '应用内下载或安装 APK 失败'}</span>
+                <button
+                  type="button"
+                  className="btn-secondary small"
+                  onClick={handleBrowserDownloadApk}
+                  style={{ marginLeft: 'auto' }}
+                >
+                  <Download size={13} /> 改用浏览器下载
+                </button>
+              </div>
+            )}
+
+            {!isAndroidApp && panelUpgradedReady && (
               <div className="probe-banner ok panel-ready-banner">
                 <CheckCircle2 size={15} />
                 <span>
@@ -984,39 +1271,99 @@ export const ConfigPage: React.FC = () => {
             )}
 
             <div className="panel-update-actions">
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={handleUpgradeUI}
-                disabled={upgradingPanel}
-              >
-                <CloudDownload size={15} className={upgradingPanel ? 'spin-icon' : ''} />
-                <span>{upgradingPanel ? '正在拉取最新面板...' : '立即更新面板'}</span>
-              </button>
+              {isAndroidApp ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={handleUpdateApp}
+                    disabled={isAppDownloading || checkingPanel}
+                  >
+                    <Download size={15} className={isAppDownloading ? 'spin-icon' : ''} />
+                    <span>
+                      {isAppDownloading
+                        ? `正在下载 APK (${appUpdateProgress?.progress ?? 0}%)`
+                        : checkingPanel
+                        ? '正在检测新版本...'
+                        : remotePanelInfo?.hasUpdate && remotePanelInfo.tag
+                        ? `立即更新 APP (${remotePanelInfo.tag})`
+                        : '立即更新 APP'}
+                    </span>
+                  </button>
 
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={handleCheckPanelUpdate}
-                disabled={checkingPanel}
-              >
-                <RefreshCw size={14} className={checkingPanel ? 'spin-icon' : ''} />
-                <span>{checkingPanel ? '检测中...' : '检查版本'}</span>
-              </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => void handleCheckPanelUpdate(false)}
+                    disabled={checkingPanel || isAppDownloading}
+                  >
+                    <RefreshCw size={14} className={checkingPanel ? 'spin-icon' : ''} />
+                    <span>{checkingPanel ? '检测中...' : '检查 APP 更新'}</span>
+                  </button>
 
-              <button type="button" className="btn-secondary" onClick={handleCopyExternalUiConfig}>
-                <Copy size={14} /> 复制拉取配置
-              </button>
+                  {remotePanelInfo?.apkUrl && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={handleBrowserDownloadApk}
+                    >
+                      <ExternalLink size={14} /> 浏览器下载 APK
+                    </button>
+                  )}
 
-              <a
-                href={`https://github.com/${PANEL_REPO}/releases`}
-                target="_blank"
-                rel="noreferrer"
-                className="btn-secondary"
-                style={{ textDecoration: 'none' }}
-              >
-                <ExternalLink size={14} /> GitHub Releases
-              </a>
+                  <a
+                    href={remotePanelInfo?.htmlUrl || `https://github.com/${PANEL_REPO}/releases`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn-secondary"
+                    style={{ textDecoration: 'none' }}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      openExternalUrl(
+                        remotePanelInfo?.htmlUrl || `https://github.com/${PANEL_REPO}/releases`
+                      );
+                    }}
+                  >
+                    <ExternalLink size={14} /> GitHub Releases
+                  </a>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={handleUpgradeUI}
+                    disabled={upgradingPanel}
+                  >
+                    <CloudDownload size={15} className={upgradingPanel ? 'spin-icon' : ''} />
+                    <span>{upgradingPanel ? '正在拉取最新面板...' : '立即更新面板'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => void handleCheckPanelUpdate(false)}
+                    disabled={checkingPanel}
+                  >
+                    <RefreshCw size={14} className={checkingPanel ? 'spin-icon' : ''} />
+                    <span>{checkingPanel ? '检测中...' : '检查版本'}</span>
+                  </button>
+
+                  <button type="button" className="btn-secondary" onClick={handleCopyExternalUiConfig}>
+                    <Copy size={14} /> 复制拉取配置
+                  </button>
+
+                  <a
+                    href={`https://github.com/${PANEL_REPO}/releases`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn-secondary"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    <ExternalLink size={14} /> GitHub Releases
+                  </a>
+                </>
+              )}
             </div>
           </section>
         </div>

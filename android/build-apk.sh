@@ -61,6 +61,7 @@ javac \
   -classpath "${ANDROID_JAR}" \
   -d "${WORK_DIR}/classes" \
   "${WORK_DIR}/gen/com/kirahomo/panel/R.java" \
+  "${APP_DIR}/src/main/java/com/kirahomo/panel/ApkFileProvider.java" \
   "${APP_DIR}/src/main/java/com/kirahomo/panel/LocalAssetServer.java" \
   "${APP_DIR}/src/main/java/com/kirahomo/panel/MainActivity.java"
 
