@@ -9,6 +9,7 @@ import {
   INITIAL_DEMO_LOGS,
   createInitialDemoProxies,
 } from '../services/demoData';
+import { LIVE2D_PRESET_MODELS } from '../components/RealLive2DLoader';
 import { MihomoClient } from '../services/mihomoClient';
 import { voiceEngine } from '../services/voiceEngine';
 import type {
@@ -63,7 +64,8 @@ export const DEFAULT_SETTINGS: PanelSettings = {
   latencyTimeout: 5000,
   showParticles: true,
   showMascot: true,
-  mascotMode: 'live2d',
+  mascotMode: 'portrait',
+  live2dModelUrl: LIVE2D_PRESET_MODELS[0].url,
   voiceEnabled: false,
   voiceLang: 'zh',
   voicePitch: 1.22,
@@ -185,7 +187,17 @@ function loadStoredSettings(): PanelSettings {
   try {
     const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<PanelSettings>) };
+    const parsed = JSON.parse(raw) as Partial<PanelSettings>;
+    // 从旧版简笔画 SVG 模式平滑迁移至全新 Kira 多表情 2.5D 精绘立牌
+    const migratedMode =
+      !parsed.live2dModelUrl && parsed.mascotMode === 'live2d'
+        ? 'portrait'
+        : parsed.mascotMode || DEFAULT_SETTINGS.mascotMode;
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      mascotMode: migratedMode,
+    };
   } catch {
     return DEFAULT_SETTINGS;
   }

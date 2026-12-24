@@ -184,6 +184,7 @@ export interface PanelSettings {
   showParticles: boolean;
   showMascot: boolean;
   mascotMode: MascotMode;
+  live2dModelUrl: string;
   voiceEnabled: boolean;
   voiceLang: VoiceLang;
   voicePitch: number; // 0.8 - 1.6

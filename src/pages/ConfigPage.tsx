@@ -13,6 +13,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import { LIVE2D_PRESET_MODELS } from '../components/RealLive2DLoader';
 import { useMihomo } from '../context/MihomoContext';
 import type { LogLevel, MascotMode, ProxyMode, ThemeId, VoiceLang } from '../types/mihomo';
 
@@ -253,18 +254,61 @@ export const ConfigPage: React.FC = () => {
             <div className="setting-list">
               <div className="setting-row">
                 <div>
-                  <div className="setting-title">看板娘展示形态</div>
-                  <div className="setting-desc">Live2D 动态骨骼模型支持摸头/戳耳机/眼神追踪</div>
+                  <div className="setting-title">看板娘展示引擎</div>
+                  <div className="setting-desc">
+                    2.5D 精绘立牌含多表情自然眨眼与口型同步；真 Live2D 加载 Cubism WebGL 骨骼模型
+                  </div>
                 </div>
                 <select
                   className="anime-select"
                   value={settings.mascotMode}
                   onChange={(e) => updateSettings({ mascotMode: e.target.value as MascotMode })}
                 >
-                  <option value="live2d">✨ Live2D 动态互动模型</option>
-                  <option value="portrait">🖼️ 2.5D 视差原画立绘</option>
+                  <option value="portrait">✨ Kira 多表情 2.5D 精绘立牌 (推荐)</option>
+                  <option value="live2d">🎭 真 Live2D 骨骼模型 (Cubism WebGL)</option>
                 </select>
               </div>
+
+              {settings.mascotMode === 'live2d' && (
+                <>
+                  <div className="setting-row">
+                    <div>
+                      <div className="setting-title">精选 Live2D 模型预设</div>
+                      <div className="setting-desc">在线加载开源 Cubism 3/4 骨骼动画角色</div>
+                    </div>
+                    <select
+                      className="anime-select"
+                      value={
+                        LIVE2D_PRESET_MODELS.some((m) => m.url === settings.live2dModelUrl)
+                          ? settings.live2dModelUrl
+                          : 'custom'
+                      }
+                      onChange={(e) => {
+                        if (e.target.value !== 'custom') {
+                          updateSettings({ live2dModelUrl: e.target.value });
+                        }
+                      }}
+                    >
+                      {LIVE2D_PRESET_MODELS.map((m) => (
+                        <option key={m.id} value={m.url}>
+                          {m.name}
+                        </option>
+                      ))}
+                      <option value="custom">🔗 自定义 model3.json 地址</option>
+                    </select>
+                  </div>
+
+                  <div className="form-field">
+                    <label>自定义 Live2D 模型 JSON 地址 (.model3.json / .model.json)</label>
+                    <input
+                      type="text"
+                      value={settings.live2dModelUrl}
+                      onChange={(e) => updateSettings({ live2dModelUrl: e.target.value })}
+                      placeholder="https://.../xxx.model3.json"
+                    />
+                  </div>
+                </>
+              )}
 
               <div className="setting-row">
                 <div>

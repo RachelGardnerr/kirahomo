@@ -98,7 +98,15 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
       <section className="hero-banner glass-card">
         <div className="hero-left">
           <div className="hero-avatar-frame" onClick={pokeMascot} title="点我和看板娘互动~">
-            <img src={avatarSrc} alt={settings.mascotName} />
+            <img src={avatarSrc} alt={settings.mascotName} className="hero-avatar-base" />
+            {!settings.customAvatar && (
+              <img
+                src="./assets/kira-shy.jpg"
+                alt=""
+                aria-hidden="true"
+                className="hero-avatar-hover"
+              />
+            )}
             <span className="hero-avatar-glow" />
           </div>
           <div className="hero-info">
