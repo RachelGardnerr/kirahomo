@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="kyotoSky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#d9f99d" stop-opacity="0.58" />
+      <stop offset="36%" stop-color="#ecfccb" />
+      <stop offset="72%" stop-color="#fefce8" />
+      <stop offset="100%" stop-color="#dcfce7" />
+    </linearGradient>
+    <radialGradient id="teaSun" cx="24%" cy="22%" r="42%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95" />
+      <stop offset="40%" stop-color="#fef9c3" stop-opacity="0.62" />
+      <stop offset="100%" stop-color="#bbf7d0" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="mistHill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#86efac" stop-opacity="0.38" />
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0.18" />
+    </linearGradient>
+    <linearGradient id="bamboo" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#15803d" stop-opacity="0.5" />
+      <stop offset="50%" stop-color="#4ade80" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#166534" stop-opacity="0.55" />
+    </linearGradient>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#kyotoSky)" />
+  <rect width="1920" height="1080" fill="url(#teaSun)" />
+
+  <!-- 淡雅和风波纹圆月装饰 -->
+  <circle cx="1440" cy="240" r="145" fill="#fef3c7" opacity="0.65" />
+  <circle cx="1440" cy="240" r="195" fill="none" stroke="#84cc16" stroke-opacity="0.22" stroke-width="2" stroke-dasharray="6 10" />
+
+  <!-- 远山青雾层叠 -->
+  <path d="M0 780 Q 340 695 680 765 T 1360 730 T 1920 770 L1920 1080 L0 1080 Z" fill="url(#mistHill)" />
+  <path d="M0 860 Q 480 805 960 855 T 1920 845 L1920 1080 L0 1080 Z" fill="#10b981" opacity="0.14" />
+
+  <!-- 右侧京都青竹剪影 -->
+  <g>
+    <rect x="1715" y="0" width="22" height="1080" fill="url(#bamboo)" rx="6" />
+    <rect x="1795" y="0" width="30" height="1080" fill="url(#bamboo)" rx="8" />
+    <rect x="1635" y="0" width="14" height="1080" fill="url(#bamboo)" rx="4" opacity="0.68" />
+    <!-- 竹节 -->
+    <g stroke="#dcfce7" stroke-width="3" opacity="0.7">
+      <line x1="1713" y1="220" x2="1739" y2="220" />
+      <line x1="1713" y1="480" x2="1739" y2="480" />
+      <line x1="1713" y1="740" x2="1739" y2="740" />
+      <line x1="1792" y1="160" x2="1828" y2="160" />
+      <line x1="1792" y1="420" x2="1828" y2="420" />
+      <line x1="1792" y1="680" x2="1828" y2="680" />
+    </g>
+    <!-- 纤细竹叶 -->
+    <g fill="#22c55e" opacity="0.48">
+      <ellipse cx="1665" cy="210" rx="58" ry="11" transform="rotate(-24 1665 210)" />
+      <ellipse cx="1650" cy="238" rx="46" ry="9" transform="rotate(-8 1650 238)" />
+      <ellipse cx="1590" cy="310" rx="52" ry="10" transform="rotate(-32 1590 310)" />
+      <ellipse cx="1745" cy="465" rx="64" ry="12" transform="rotate(20 1745 465)" />
+      <ellipse cx="1645" cy="520" rx="54" ry="10" transform="rotate(-18 1645 520)" />
+      <ellipse cx="1540" cy="180" rx="42" ry="8" transform="rotate(-26 1540 180)" />
+    </g>
+  </g>
+
+  <!-- 柔和飘散光叶 -->
+  <g fill="#65a30d" opacity="0.34">
+    <ellipse cx="1240" cy="290" rx="18" ry="6" transform="rotate(-30 1240 290)" />
+    <ellipse cx="1030" cy="410" rx="15" ry="5" transform="rotate(24 1030 410)" />
+    <ellipse cx="780" cy="240" rx="16" ry="5" transform="rotate(-18 780 240)" />
+    <ellipse cx="420" cy="360" rx="14" ry="5" transform="rotate(32 420 360)" />
+  </g>
+</svg>
