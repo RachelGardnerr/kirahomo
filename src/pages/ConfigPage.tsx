@@ -259,7 +259,7 @@ export const ConfigPage: React.FC = () => {
     notify('已清空全部自定义声音文件', 'info');
   };
 
-  const currentVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.2';
+  const currentVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.3';
   const currentBuildTime = typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : '';
 
   const [checkingPanel, setCheckingPanel] = useState(false);
