@@ -102,7 +102,6 @@ export const DEFAULT_SETTINGS: PanelSettings = {
   customCoreRepo: '',
   customCoreDownloadUrl: '',
   githubMirrorPrefix: '',
-  subStoreUrl: 'https://sub-store.vercel.app',
   autoRefreshInterval: 1000,
 };
 

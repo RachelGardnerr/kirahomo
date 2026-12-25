@@ -1203,7 +1203,7 @@ select {
   gap: 16px;
 }
 
-/* 星穹概览：国内外出口 IP 与 Sub-Store 快捷入口 */
+/* 星穹概览：国内外出口 IP */
 .overview-exit-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1271,61 +1271,6 @@ select {
   font-size: 12px;
   color: var(--text-muted);
   padding: 8px 0;
-}
-
-.overview-substore-url {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--bg-card-inner, rgba(255, 255, 255, 0.06));
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.1));
-  font-size: 12px;
-}
-
-.overview-substore-url span {
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-
-.overview-substore-url strong {
-  color: var(--accent-cyan);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.overview-substore-editor {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.overview-substore-input-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.overview-substore-input-row input {
-  flex: 1;
-  min-width: 0;
-  padding: 8px 11px;
-  border-radius: 10px;
-  border: 1px solid var(--border-glass);
-  background: var(--bg-input, rgba(10, 14, 30, 0.52));
-  color: var(--text-primary);
-  font-size: 13px;
-}
-
-.overview-substore-presets,
-.overview-substore-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
 }
 
 .panel-card {

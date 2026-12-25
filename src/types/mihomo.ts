@@ -256,7 +256,6 @@ export interface PanelSettings {
   customCoreRepo: string;
   customCoreDownloadUrl: string;
   githubMirrorPrefix: string;
-  subStoreUrl: string;
   autoRefreshInterval: number; // ms
 }
 
