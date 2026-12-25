@@ -2944,33 +2944,6 @@ select {
   transform: translateX(21px);
 }
 
-.ports-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.port-chip {
-  padding: 10px;
-  border-radius: 12px;
-  background: var(--bg-input);
-  border: 1px solid var(--border-subtle);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-}
-
-.port-chip span {
-  font-size: 10.5px;
-  color: var(--text-muted);
-}
-
-.port-chip strong {
-  font-size: 14px;
-  color: var(--accent-cyan);
-}
-
 .maintenance-btns {
   display: flex;
   flex-wrap: wrap;
@@ -5164,9 +5137,6 @@ select {
   }
   .setting-row {
     flex-wrap: wrap;
-  }
-  .ports-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .form-row {
     flex-direction: column;

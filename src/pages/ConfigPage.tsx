@@ -37,7 +37,6 @@ import type {
   CustomAudioMeta,
   CustomVoiceSlot,
   FontPreset,
-  LogLevel,
   MascotMode,
   ProxyMode,
   ThemeId,
@@ -127,7 +126,6 @@ export const ConfigPage: React.FC = () => {
     version,
     config,
     settings,
-    updateConfig,
     switchMode,
     reloadConfig,
     flushFakeIp,
@@ -465,95 +463,6 @@ export const ConfigPage: React.FC = () => {
                   <option value="global">🌌 Global (全局代理)</option>
                   <option value="direct">🍃 Direct (全部直连)</option>
                 </select>
-              </div>
-
-              <div className="setting-row">
-                <div>
-                  <div className="setting-title">日志输出等级</div>
-                  <div className="setting-desc">控制 WebSocket 日志流推送粒度</div>
-                </div>
-                <select
-                  className="anime-select"
-                  value={config?.['log-level'] || 'info'}
-                  onChange={(e) => updateConfig({ 'log-level': e.target.value as LogLevel })}
-                >
-                  <option value="debug">debug</option>
-                  <option value="info">info</option>
-                  <option value="warning">warning</option>
-                  <option value="error">error</option>
-                  <option value="silent">silent</option>
-                </select>
-              </div>
-
-              <div className="setting-row">
-                <div>
-                  <div className="setting-title">允许局域网共享 (Allow LAN)</div>
-                  <div className="setting-desc">允许同一 Wi-Fi 下的手机/主机连接本机代理</div>
-                </div>
-                <label className="anime-switch">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(config?.['allow-lan'])}
-                    onChange={(e) => updateConfig({ 'allow-lan': e.target.checked })}
-                  />
-                  <span className="switch-slider" />
-                </label>
-              </div>
-
-              <div className="setting-row">
-                <div>
-                  <div className="setting-title">启用 IPv6 协议栈</div>
-                  <div className="setting-desc">允许解析和转发 IPv6 流量数据包</div>
-                </div>
-                <label className="anime-switch">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(config?.ipv6)}
-                    onChange={(e) => updateConfig({ ipv6: e.target.checked })}
-                  />
-                  <span className="switch-slider" />
-                </label>
-              </div>
-
-              <div className="setting-row">
-                <div>
-                  <div className="setting-title">TUN 虚拟网卡接管</div>
-                  <div className="setting-desc">
-                    堆栈：{config?.tun?.stack || 'mixed'} · 设备：{config?.tun?.device || 'Mihomo'}
-                  </div>
-                </div>
-                <label className="anime-switch">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(config?.tun?.enable)}
-                    onChange={(e) =>
-                      updateConfig({
-                        tun: { ...(config?.tun || {}), enable: e.target.checked },
-                      })
-                    }
-                  />
-                  <span className="switch-slider" />
-                </label>
-              </div>
-            </div>
-
-            {/* 端口总览 */}
-            <div className="ports-grid mono">
-              <div className="port-chip">
-                <span>Mixed</span>
-                <strong>{config?.['mixed-port'] || '--'}</strong>
-              </div>
-              <div className="port-chip">
-                <span>HTTP</span>
-                <strong>{config?.port || '--'}</strong>
-              </div>
-              <div className="port-chip">
-                <span>SOCKS</span>
-                <strong>{config?.['socks-port'] || '--'}</strong>
-              </div>
-              <div className="port-chip">
-                <span>Redir</span>
-                <strong>{config?.['redir-port'] || '--'}</strong>
               </div>
             </div>
           </section>
