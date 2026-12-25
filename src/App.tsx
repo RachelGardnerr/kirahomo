@@ -32,15 +32,7 @@ import { RulesPage } from './pages/RulesPage';
 import { SubscriptionsPage } from './pages/SubscriptionsPage';
 import { TopologyPage } from './pages/TopologyPage';
 import type { NavTab, ThemeId } from './types/mihomo';
-import {
-  compareSemver,
-  fetchLatestAppRelease,
-  getInstalledAppVersion,
-  isKiraAndroidApp,
-} from './utils/appBridge';
 import { formatCoreDisplayLabel, formatSpeed, isRealSubscriptionProvider } from './utils/format';
-
-const APP_UPDATE_REPO = 'RachelGardnerr/kirahomo';
 
 const NAV_ITEMS: Array<{
   id: NavTab;
@@ -104,7 +96,6 @@ const PanelShell: React.FC = () => {
     settings,
     isSpeaking,
     updateSettings,
-    notify,
     speakMascot,
   } = useMihomo();
 
@@ -115,36 +106,12 @@ const PanelShell: React.FC = () => {
   const [swipeHint, setSwipeHint] = useState<{ dir: 'prev' | 'next'; label: string } | null>(null);
 
   const mobileNavRefs = useRef<Partial<Record<NavTab, HTMLButtonElement | null>>>({});
-  const appUpdateNotifiedRef = useRef(false);
   const touchRef = useRef<{
     active: boolean;
     startX: number;
     startY: number;
     locked: 'none' | 'horizontal' | 'vertical';
   }>({ active: false, startX: 0, startY: 0, locked: 'none' });
-
-  // Android APP 启动后静默检测一次新版本，若有新版 APK 则轻量提醒前往「设置」更新 APP
-  useEffect(() => {
-    if (!isKiraAndroidApp() || appUpdateNotifiedRef.current) return;
-    appUpdateNotifiedRef.current = true;
-    const fallbackVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.1';
-    const installedVer = getInstalledAppVersion(fallbackVersion);
-    const timer = window.setTimeout(() => {
-      fetchLatestAppRelease(APP_UPDATE_REPO)
-        .then((rel) => {
-          if (rel.apkUrl && compareSemver(rel.tag, installedVer) > 0) {
-            notify(
-              `检测到新版 KiraHomo APP (${rel.tag})，请前往「内核与主题 → 更新 APP」一键升级 ✨`,
-              'info'
-            );
-          }
-        })
-        .catch(() => {
-          // 静默检测失败不打扰用户
-        });
-    }, 2500);
-    return () => window.clearTimeout(timer);
-  }, [notify]);
 
   const realSubsCount = Object.values(proxyProviders).filter((p) =>
     isRealSubscriptionProvider(p)

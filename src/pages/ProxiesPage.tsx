@@ -83,6 +83,15 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
     setCollapsed(next);
   };
 
+  const getMemberDelay = (group: ProxyItem, nodeName: string): number | null => {
+    const node = proxies[nodeName];
+    if (!node) return null;
+    if (isProxyGroupType(node.type)) {
+      return getGroupCurrentDelay(proxies, node, group.testUrl || settings.latencyTestUrl);
+    }
+    return getProxyLatestDelay(node, [group.testUrl, settings.latencyTestUrl]);
+  };
+
   const getFilteredMembers = (group: ProxyItem): string[] => {
     const members = group.all || [];
     const q = search.trim().toLowerCase();
@@ -93,7 +102,7 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
         return false;
       }
       if (onlyAlive) {
-        const delay = getProxyLatestDelay(node, settings.latencyTestUrl);
+        const delay = getMemberDelay(group, nodeName);
         if (delay !== null && delay <= 0) return false;
       }
       return true;
@@ -103,8 +112,8 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
 
     return [...filtered].sort((a, b) => {
       if (sortMode === 'name-asc') return a.localeCompare(b, 'zh-CN');
-      const da = getProxyLatestDelay(proxies[a], settings.latencyTestUrl);
-      const db = getProxyLatestDelay(proxies[b], settings.latencyTestUrl);
+      const da = getMemberDelay(group, a);
+      const db = getMemberDelay(group, b);
       const valA = da === null || da <= 0 ? 99999 : da;
       const valB = db === null || db <= 0 ? 99999 : db;
       return valA - valB;
@@ -355,10 +364,14 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
                       members.map((nodeName) => {
                         const node = proxies[nodeName];
                         const isSelected = group.now === nodeName;
-                        const delay = getProxyLatestDelay(node, settings.latencyTestUrl);
+                        const delay = getMemberDelay(group, nodeName);
                         const tier = getDelayTier(delay);
                         const isTesting = Boolean(testingNodes[nodeName]);
                         const region = extractRegionTag(nodeName);
+                        const memberTestOpts = {
+                          testUrl: group.testUrl,
+                          expectedStatus: group.expectedStatus,
+                        };
 
                         return (
                           <div
@@ -370,7 +383,7 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
                               if (canSelect) {
                                 switchProxy(group.name, nodeName);
                               } else {
-                                testSingleProxyDelay(nodeName);
+                                testSingleProxyDelay(nodeName, memberTestOpts);
                               }
                             }}
                             title={
@@ -400,7 +413,7 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
                                 } mono`}
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  testSingleProxyDelay(nodeName);
+                                  testSingleProxyDelay(nodeName, memberTestOpts);
                                 }}
                                 title="点击单独测速"
                                 disabled={isTesting}

@@ -212,9 +212,14 @@ class AnimeVoiceEngine {
 
   private cachedVoices: SpeechSynthesisVoice[] = [];
   private currentAudio: HTMLAudioElement | null = null;
+  private currentBufferSource: AudioBufferSourceNode | null = null;
+  private sharedAudioCtx: AudioContext | null = null;
   private playbackSeq = 0;
   private endSafetyTimer: number | null = null;
   private speechDelayTimer: number | null = null;
+  private parentBridgeAvailable = false;
+  private parentPinged = false;
+  private pendingParentRequests = new Map<string, (ok: boolean) => void>();
 
   constructor() {
     if (this.speechSupported) {
@@ -226,6 +231,89 @@ class AnimeVoiceEngine {
       } catch {
         // ignore
       }
+    }
+
+    if (typeof window !== 'undefined') {
+      // Unlock shared AudioContext on first user interaction so async fallbacks never stay suspended
+      const unlockAudio = () => {
+        const ctx = this.ensureAudioContext();
+        if (ctx && ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
+      };
+      window.addEventListener('pointerdown', unlockAudio, { passive: true });
+      window.addEventListener('touchstart', unlockAudio, { passive: true });
+      window.addEventListener('keydown', unlockAudio, { passive: true });
+
+      // Cross-origin iframe bridge for KiraBox Android WebView parent TTS host
+      if (window.parent && window.parent !== window) {
+        window.addEventListener('message', (evt: MessageEvent) => {
+          const data = evt.data as
+            | { type?: string; available?: boolean; host?: string; requestId?: string; ok?: boolean }
+            | null
+            | undefined;
+          if (!data || typeof data !== 'object') return;
+          if (data.type === 'kira-tts-pong') {
+            this.parentBridgeAvailable = Boolean(data.available);
+            if (data.host === 'kirabox') {
+              (window as unknown as { __kiraEmbeddedHost?: string }).__kiraEmbeddedHost = 'kirabox';
+            }
+          } else if (data.type === 'kira-tts-result' && typeof data.requestId === 'string') {
+            const resolver = this.pendingParentRequests.get(data.requestId);
+            if (resolver) {
+              this.pendingParentRequests.delete(data.requestId);
+              resolver(Boolean(data.ok));
+            }
+          }
+        });
+        this.pingParentBridge();
+      }
+    }
+  }
+
+  private pingParentBridge(): void {
+    if (typeof window === 'undefined' || !window.parent || window.parent === window) return;
+    this.parentPinged = true;
+    try {
+      window.parent.postMessage({ type: 'kira-tts-ping' }, '*');
+    } catch {
+      // ignore
+    }
+  }
+
+  private ensureAudioContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    try {
+      if (this.sharedAudioCtx && this.sharedAudioCtx.state !== 'closed') {
+        return this.sharedAudioCtx;
+      }
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+      this.sharedAudioCtx = new AudioCtx();
+      return this.sharedAudioCtx;
+    } catch {
+      return null;
+    }
+  }
+
+  private isAndroidWebView(): boolean {
+    if (typeof navigator === 'undefined') return false;
+    const ua = navigator.userAgent || '';
+    return /Android/i.test(ua) && (/;\s*wv\)/i.test(ua) || /Version\/\d+\.\d+/i.test(ua));
+  }
+
+  private hasDirectNativeTts(): boolean {
+    if (typeof window === 'undefined') return false;
+    try {
+      if (typeof window.KiraNativeTTS?.speak !== 'function') return false;
+      if (typeof window.KiraNativeTTS?.isAvailable === 'function') {
+        return Boolean(window.KiraNativeTTS.isAvailable());
+      }
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -249,13 +337,14 @@ class AnimeVoiceEngine {
 
   public getDiagnostics(): VoiceDiagnostics {
     const voices = this.refreshVoices();
+    if (!this.parentPinged) {
+      this.pingParentBridge();
+    }
     return {
       speechSupported: this.speechSupported,
       zhVoicesCount: voices.filter((v) => /^zh/i.test(v.lang)).length,
       jaVoicesCount: voices.filter((v) => v.lang.toLowerCase().startsWith('ja')).length,
-      nativeBridgeAvailable: Boolean(
-        typeof window !== 'undefined' && typeof window.KiraNativeTTS?.speak === 'function'
-      ),
+      nativeBridgeAvailable: this.hasDirectNativeTts() || this.parentBridgeAvailable,
       bundledJaAvailable: typeof Audio !== 'undefined',
     };
   }
@@ -282,6 +371,16 @@ class AnimeVoiceEngine {
       }
       this.currentAudio = null;
     }
+    if (this.currentBufferSource) {
+      try {
+        this.currentBufferSource.onended = null;
+        this.currentBufferSource.stop();
+        this.currentBufferSource.disconnect();
+      } catch {
+        // ignore
+      }
+      this.currentBufferSource = null;
+    }
     if (this.speechSupported) {
       try {
         if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
@@ -296,10 +395,17 @@ class AnimeVoiceEngine {
     } catch {
       // ignore
     }
+    if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
+      try {
+        window.parent.postMessage({ type: 'kira-tts-stop' }, '*');
+      } catch {
+        // ignore
+      }
+    }
   }
 
-  // 通过 HTML5 Audio 播放本地打包音频、IndexedDB 自定义音频或在线音频
-  private playAudioUrl(
+  // WebAudio decodeAudioData 兜底：彻底绕过 Android WebView / 跨源 iframe 中 <audio> 标签 Range 失败限制
+  private async playAudioViaWebAudio(
     url: string,
     volume: number,
     rate: number,
@@ -307,104 +413,166 @@ class AnimeVoiceEngine {
     onStart?: () => void,
     onEnd?: () => void
   ): Promise<boolean> {
-    if (typeof Audio === 'undefined' || !url) return Promise.resolve(false);
+    if (typeof fetch === 'undefined' || !url || seq !== this.playbackSeq) return false;
+    // 仅对同源/相对路径或 blob/data URL 使用 fetch+decodeAudioData，避免外部 TTS 跨域报错
+    const isExternal = /^https?:\/\//i.test(url) && typeof window !== 'undefined' && !url.startsWith(window.location.origin);
+    if (isExternal) return false;
 
-    return new Promise<boolean>((resolve) => {
-      if (seq !== this.playbackSeq) {
-        resolve(false);
-        return;
+    const ctx = this.ensureAudioContext();
+    if (!ctx) return false;
+
+    try {
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
       }
+      const resp = await fetch(url);
+      if (!resp.ok || seq !== this.playbackSeq) return false;
+      const arrBuf = await resp.arrayBuffer();
+      if (seq !== this.playbackSeq) return false;
+      const decoded = await ctx.decodeAudioData(arrBuf.slice(0));
+      if (seq !== this.playbackSeq) return false;
 
-      const audio = new Audio();
-      audio.preload = 'auto';
-      audio.volume = Math.max(0, Math.min(1, volume));
-      // 支持调节语速，同时限制在自然可听区间
-      const clampedRate = Math.max(0.75, Math.min(1.45, rate));
-      audio.playbackRate = clampedRate;
-      const audioWithPitch = audio as HTMLAudioElement & {
-        preservesPitch?: boolean;
-        webkitPreservesPitch?: boolean;
-      };
-      if ('preservesPitch' in audioWithPitch) audioWithPitch.preservesPitch = true;
-      if ('webkitPreservesPitch' in audioWithPitch) audioWithPitch.webkitPreservesPitch = true;
+      const source = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      source.buffer = decoded;
+      source.playbackRate.value = Math.max(0.75, Math.min(1.45, rate));
+      gain.gain.value = Math.max(0, Math.min(1, volume));
+      source.connect(gain);
+      gain.connect(ctx.destination);
 
-      let settled = false;
-      let started = false;
-
-      const finish = (ok: boolean) => {
-        if (!settled) {
-          settled = true;
-          resolve(ok);
+      this.currentBufferSource = source;
+      source.onended = () => {
+        if (this.currentBufferSource === source) {
+          this.currentBufferSource = null;
         }
-      };
-
-      const cleanupEnd = () => {
-        if (this.endSafetyTimer !== null) {
-          window.clearTimeout(this.endSafetyTimer);
-          this.endSafetyTimer = null;
-        }
-        if (this.currentAudio === audio) {
-          this.currentAudio = null;
-        }
-        if (started && seq === this.playbackSeq) {
+        if (seq === this.playbackSeq) {
           onEnd?.();
         }
       };
 
-      const loadTimeout = window.setTimeout(() => {
-        if (!started) {
-          try {
-            audio.pause();
-            audio.src = '';
-          } catch {
-            // ignore
-          }
-          finish(false);
-        }
-      }, 3200);
+      onStart?.();
+      source.start(0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
-      audio.onplaying = () => {
-        if (seq !== this.playbackSeq) {
-          audio.pause();
-          finish(false);
-          return;
-        }
-        window.clearTimeout(loadTimeout);
-        started = true;
-        onStart?.();
-        finish(true);
-        // 兜底防卡死：音频最长 45 秒后确保复位说话状态
-        this.endSafetyTimer = window.setTimeout(() => {
-          cleanupEnd();
-        }, 45_000);
-      };
+  // 通过 HTML5 Audio 播放本地打包音频、IndexedDB 自定义音频或在线音频（失败时自动切换 WebAudio 播放）
+  private async playAudioUrl(
+    url: string,
+    volume: number,
+    rate: number,
+    seq: number,
+    onStart?: () => void,
+    onEnd?: () => void
+  ): Promise<boolean> {
+    if (!url || seq !== this.playbackSeq) return false;
 
-      audio.onended = () => {
-        window.clearTimeout(loadTimeout);
-        cleanupEnd();
-      };
+    const htmlOk =
+      typeof Audio !== 'undefined'
+        ? await new Promise<boolean>((resolve) => {
+            if (seq !== this.playbackSeq) {
+              resolve(false);
+              return;
+            }
 
-      audio.onerror = () => {
-        window.clearTimeout(loadTimeout);
-        if (started) {
-          cleanupEnd();
-        } else {
-          if (this.currentAudio === audio) this.currentAudio = null;
-          finish(false);
-        }
-      };
+            const audio = new Audio();
+            audio.preload = 'auto';
+            audio.volume = Math.max(0, Math.min(1, volume));
+            // 支持调节语速，同时限制在自然可听区间
+            const clampedRate = Math.max(0.75, Math.min(1.45, rate));
+            audio.playbackRate = clampedRate;
+            const audioWithPitch = audio as HTMLAudioElement & {
+              preservesPitch?: boolean;
+              webkitPreservesPitch?: boolean;
+            };
+            if ('preservesPitch' in audioWithPitch) audioWithPitch.preservesPitch = true;
+            if ('webkitPreservesPitch' in audioWithPitch) audioWithPitch.webkitPreservesPitch = true;
 
-      this.currentAudio = audio;
-      audio.src = url;
-      const playPromise = audio.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {
-          window.clearTimeout(loadTimeout);
-          if (this.currentAudio === audio) this.currentAudio = null;
-          finish(false);
-        });
-      }
-    });
+            let settled = false;
+            let started = false;
+
+            const finish = (ok: boolean) => {
+              if (!settled) {
+                settled = true;
+                resolve(ok);
+              }
+            };
+
+            const cleanupEnd = () => {
+              if (this.endSafetyTimer !== null) {
+                window.clearTimeout(this.endSafetyTimer);
+                this.endSafetyTimer = null;
+              }
+              if (this.currentAudio === audio) {
+                this.currentAudio = null;
+              }
+              if (started && seq === this.playbackSeq) {
+                onEnd?.();
+              }
+            };
+
+            const loadTimeout = window.setTimeout(() => {
+              if (!started) {
+                try {
+                  audio.pause();
+                  audio.src = '';
+                } catch {
+                  // ignore
+                }
+                if (this.currentAudio === audio) this.currentAudio = null;
+                finish(false);
+              }
+            }, 2600);
+
+            audio.onplaying = () => {
+              if (seq !== this.playbackSeq) {
+                audio.pause();
+                finish(false);
+                return;
+              }
+              window.clearTimeout(loadTimeout);
+              started = true;
+              onStart?.();
+              finish(true);
+              // 兜底防卡死：音频最长 45 秒后确保复位说话状态
+              this.endSafetyTimer = window.setTimeout(() => {
+                cleanupEnd();
+              }, 45_000);
+            };
+
+            audio.onended = () => {
+              window.clearTimeout(loadTimeout);
+              cleanupEnd();
+            };
+
+            audio.onerror = () => {
+              window.clearTimeout(loadTimeout);
+              if (started) {
+                cleanupEnd();
+              } else {
+                if (this.currentAudio === audio) this.currentAudio = null;
+                finish(false);
+              }
+            };
+
+            this.currentAudio = audio;
+            audio.src = url;
+            const playPromise = audio.play();
+            if (playPromise && typeof playPromise.catch === 'function') {
+              playPromise.catch(() => {
+                window.clearTimeout(loadTimeout);
+                if (this.currentAudio === audio) this.currentAudio = null;
+                finish(false);
+              });
+            }
+          })
+        : false;
+
+    if (htmlOk) return true;
+    if (seq !== this.playbackSeq) return false;
+    return this.playAudioViaWebAudio(url, volume, rate, seq, onStart, onEnd);
   }
 
   // 使用 Web Speech API 播报（带真实启动看门狗：若系统缺少对应语种语音包静默失败，自动返回 false 触发兜底）
@@ -425,6 +593,10 @@ class AnimeVoiceEngine {
     const matchedVoice = pickBestVoice(voices, lang);
     // 关键修复：若系统明确没有日语语音包，不盲目调用无声的 ja-JP Web Speech
     if (requireMatchingVoice && !matchedVoice) {
+      return Promise.resolve(false);
+    }
+    // Android WebView 的 speechSynthesis 往往只有空壳（getVoices() 为空且静默吞掉），快速跳过避免白等 1.2s
+    if (this.isAndroidWebView() && voices.length === 0) {
       return Promise.resolve(false);
     }
 
@@ -522,8 +694,8 @@ class AnimeVoiceEngine {
     });
   }
 
-  // Android APP 壳层原生 TTS 桥接（若在打包的 Android APK 中运行）
-  private playNativeAndroidTts(
+  // Android APP 壳层原生 TTS 桥接（同时支持直接注入 window.KiraNativeTTS 与 KiraBox 跨源 iframe postMessage 代理）
+  private async playNativeAndroidTts(
     text: string,
     lang: VoiceLang,
     pitch: number,
@@ -531,38 +703,82 @@ class AnimeVoiceEngine {
     seq: number,
     onStart?: () => void,
     onEnd?: () => void
-  ): boolean {
-    if (typeof window === 'undefined' || typeof window.KiraNativeTTS?.speak !== 'function') {
+  ): Promise<boolean> {
+    if (typeof window === 'undefined' || !text || seq !== this.playbackSeq) {
       return false;
     }
-    try {
-      const ok = window.KiraNativeTTS.speak(
-        text,
-        lang === 'ja' ? 'ja-JP' : 'zh-CN',
-        pitch,
-        rate
-      );
-      if (ok) {
+
+    const langTag = lang === 'ja' ? 'ja-JP' : 'zh-CN';
+    const estimatedMs = Math.max(1500, Math.min(7000, text.length * 165));
+
+    // 1. 直接调用当前窗口注入的 window.KiraNativeTTS
+    if (typeof window.KiraNativeTTS?.speak === 'function') {
+      try {
+        const ok = Boolean(window.KiraNativeTTS.speak(text, langTag, pitch, rate));
+        if (ok) {
+          onStart?.();
+          this.endSafetyTimer = window.setTimeout(() => {
+            if (seq === this.playbackSeq) onEnd?.();
+          }, estimatedMs);
+          return true;
+        }
+      } catch {
+        // fall through to parent postMessage bridge
+      }
+    }
+
+    // 2. 通过 postMessage 委托宿主窗口（如 KiraBox 内的跨源 WebUI iframe）调用原生 Android TTS
+    if (window.parent && window.parent !== window) {
+      const requestId = `tts-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const ok = await new Promise<boolean>((resolve) => {
+        const timer = window.setTimeout(() => {
+          this.pendingParentRequests.delete(requestId);
+          resolve(false);
+        }, 700);
+        this.pendingParentRequests.set(requestId, (result) => {
+          window.clearTimeout(timer);
+          resolve(result);
+        });
+        try {
+          window.parent.postMessage(
+            {
+              type: 'kira-tts-speak',
+              requestId,
+              text,
+              lang: langTag,
+              pitch,
+              rate,
+            },
+            '*'
+          );
+        } catch {
+          window.clearTimeout(timer);
+          this.pendingParentRequests.delete(requestId);
+          resolve(false);
+        }
+      });
+
+      if (ok && seq === this.playbackSeq) {
+        this.parentBridgeAvailable = true;
         onStart?.();
-        const estimatedMs = Math.max(1500, Math.min(7000, text.length * 165));
         this.endSafetyTimer = window.setTimeout(() => {
           if (seq === this.playbackSeq) onEnd?.();
         }, estimatedMs);
+        return true;
       }
-      return Boolean(ok);
-    } catch {
-      return false;
     }
+
+    return false;
   }
 
-  // 离线最终兜底：轻柔的二次元风星光提示和弦（防止极端静音环境下毫无反馈）
-  private playAnimeChime(volume: number, onStart?: () => void, onEnd?: () => void): boolean {
+  // 离线最终兜底：轻柔的二次元风星光提示和弦（复用已解锁 AudioContext，避免异步延迟后 suspended 静音）
+  private async playAnimeChime(volume: number, onStart?: () => void, onEnd?: () => void): Promise<boolean> {
     try {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return false;
-      const ctx = new AudioCtx();
+      const ctx = this.ensureAudioContext();
+      if (!ctx) return false;
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
       const now = ctx.currentTime;
       const notes = [659.25, 880, 1174.66]; // E5 -> A5 -> D6 轻灵星光三音
       const gainLevel = Math.max(0.04, Math.min(0.22, volume * 0.18));
@@ -584,7 +800,6 @@ class AnimeVoiceEngine {
 
       window.setTimeout(() => {
         onEnd?.();
-        ctx.close().catch(() => {});
       }, 520);
       return true;
     } catch {
@@ -632,6 +847,12 @@ class AnimeVoiceEngine {
       return { spokenText: targetText, started: false };
     }
 
+    // 趁用户点击手势仍处于激活期，预先唤醒共享 AudioContext
+    const ctx = this.ensureAudioContext();
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+
     this.stop();
     const seq = this.playbackSeq;
 
@@ -673,7 +894,23 @@ class AnimeVoiceEngine {
         }
         if (seq !== this.playbackSeq) return;
 
-        // 兜底 A：若设备确实装了系统日语语音包，使用 Web Speech API
+        // 兜底 A：Android 原生 TTS（支持直接桥接与 KiraBox 宿主 iframe 代理）
+        const okNativeJa = await this.playNativeAndroidTts(
+          jaLine,
+          'ja',
+          opts.pitch,
+          opts.rate,
+          seq,
+          opts.onStart,
+          opts.onEnd
+        );
+        if (okNativeJa) {
+          opts.onSource?.('native-android');
+          return;
+        }
+        if (seq !== this.playbackSeq) return;
+
+        // 兜底 B：若设备确实装了系统日语语音包，使用 Web Speech API
         const okSpeech = await this.playWebSpeech(
           jaLine,
           'ja',
@@ -691,7 +928,7 @@ class AnimeVoiceEngine {
         }
         if (seq !== this.playbackSeq) return;
 
-        // 兜底 B：在线日语 TTS 音频流
+        // 兜底 C：在线日语 TTS 音频流
         const gttsUrl = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=ja&q=${encodeURIComponent(jaLine)}`;
         const okOnline = await this.playAudioUrl(
           gttsUrl,
@@ -707,22 +944,7 @@ class AnimeVoiceEngine {
         }
         if (seq !== this.playbackSeq) return;
 
-        // 兜底 C：Android 原生 TTS 或轻灵星光音效
-        if (
-          this.playNativeAndroidTts(
-            jaLine,
-            'ja',
-            opts.pitch,
-            opts.rate,
-            seq,
-            opts.onStart,
-            opts.onEnd
-          )
-        ) {
-          opts.onSource?.('native-android');
-          return;
-        }
-        if (this.playAnimeChime(opts.volume, opts.onStart, opts.onEnd)) {
+        if (await this.playAnimeChime(opts.volume, opts.onStart, opts.onEnd)) {
           opts.onSource?.('chime');
           return;
         }
@@ -731,7 +953,31 @@ class AnimeVoiceEngine {
         return;
       }
 
-      // 3. 中文模式：优先系统 Web Speech（支持软萌女声匹配），失败则降级 Android 原生 TTS / 在线中文 TTS / 星光音效
+      // 3. 中文模式：
+      // 在 Android WebView / KiraBox 内置 WebUI 中优先调用系统原生 TextToSpeech（直接或通过宿主 iframe postMessage），
+      // 彻底避开 Android WebView speechSynthesis 空壳静音问题；在桌面/手机浏览器中优先使用 Web Speech 软萌女声。
+      const preferNativeFirst =
+        this.hasDirectNativeTts() ||
+        this.parentBridgeAvailable ||
+        this.isAndroidWebView();
+
+      if (preferNativeFirst) {
+        const okNativeFirst = await this.playNativeAndroidTts(
+          targetText,
+          'zh',
+          opts.pitch,
+          opts.rate,
+          seq,
+          opts.onStart,
+          opts.onEnd
+        );
+        if (okNativeFirst) {
+          opts.onSource?.('native-android');
+          return;
+        }
+        if (seq !== this.playbackSeq) return;
+      }
+
       const okZhSpeech = await this.playWebSpeech(
         targetText,
         'zh',
@@ -749,8 +995,8 @@ class AnimeVoiceEngine {
       }
       if (seq !== this.playbackSeq) return;
 
-      if (
-        this.playNativeAndroidTts(
+      if (!preferNativeFirst) {
+        const okNativeFallback = await this.playNativeAndroidTts(
           targetText,
           'zh',
           opts.pitch,
@@ -758,10 +1004,12 @@ class AnimeVoiceEngine {
           seq,
           opts.onStart,
           opts.onEnd
-        )
-      ) {
-        opts.onSource?.('native-android');
-        return;
+        );
+        if (okNativeFallback) {
+          opts.onSource?.('native-android');
+          return;
+        }
+        if (seq !== this.playbackSeq) return;
       }
 
       const gttsZhUrl = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=zh-CN&q=${encodeURIComponent(targetText.slice(0, 120))}`;
@@ -779,7 +1027,7 @@ class AnimeVoiceEngine {
       }
       if (seq !== this.playbackSeq) return;
 
-      if (this.playAnimeChime(opts.volume, opts.onStart, opts.onEnd)) {
+      if (await this.playAnimeChime(opts.volume, opts.onStart, opts.onEnd)) {
         opts.onSource?.('chime');
         return;
       }

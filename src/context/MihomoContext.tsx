@@ -102,6 +102,7 @@ export const DEFAULT_SETTINGS: PanelSettings = {
   customCoreRepo: '',
   customCoreDownloadUrl: '',
   githubMirrorPrefix: '',
+  subStoreUrl: 'https://sub-store.vercel.app',
   autoRefreshInterval: 1000,
 };
 
@@ -120,6 +121,8 @@ interface MascotState {
 interface SingleDelayTestOptions {
   providerName?: string;
   silent?: boolean;
+  testUrl?: string;
+  expectedStatus?: string;
 }
 
 interface MihomoContextValue {
@@ -893,9 +896,25 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return null;
       }
 
+      const existingInitial = proxiesRef.current[proxyName];
+      const isGroupInitial = Boolean(existingInitial && isProxyGroupType(existingInitial.type));
+      let resolvedProvider =
+        options?.providerName ||
+        (!isGroupInitial
+          ? findNodeProviderName(proxyName, proxiesRef.current, proxyProvidersRef.current)
+          : undefined);
+
+      const providerTestUrl = resolvedProvider
+        ? (proxyProvidersRef.current[resolvedProvider]?.testUrl || '').trim()
+        : '';
       const testUrl =
+        (options?.testUrl || '').trim() ||
+        (existingInitial?.testUrl || '').trim() ||
+        providerTestUrl ||
         (settingsRef.current.latencyTestUrl || '').trim() ||
         'https://www.gstatic.com/generate_204';
+      const expectedStatus =
+        (options?.expectedStatus || existingInitial?.expectedStatus || '').trim() || undefined;
       const timeout = settingsRef.current.latencyTimeout || 5000;
 
       beginTestingNodes([proxyName]);
@@ -923,7 +942,7 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setProxies((prev) =>
             applyDelayEntriesToProxies(
               prev,
-              [{ name: proxyName, delay: simulated, providerName: options?.providerName }],
+              [{ name: proxyName, delay: simulated, providerName: resolvedProvider }],
               testUrl,
               ts,
               proxyProvidersRef.current
@@ -944,16 +963,16 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         if (!client) return null;
 
-        const existing = proxiesRef.current[proxyName];
-        const isGroup = Boolean(existing && isProxyGroupType(existing.type));
-        let resolvedProvider =
-          options?.providerName ||
-          (!isGroup
-            ? findNodeProviderName(proxyName, proxiesRef.current, proxyProvidersRef.current)
-            : undefined);
-
+        const isGroup = isGroupInitial;
         const isNotFoundErr = (err: unknown) =>
           err instanceof MihomoHttpError && err.status === 404;
+        const isFallbackableEndpointErr = (err: unknown) =>
+          err instanceof MihomoHttpError &&
+          (err.status === 400 ||
+            err.status === 404 ||
+            err.status === 405 ||
+            err.status === 500 ||
+            err.status === 501);
 
         let delay = 0;
 
@@ -964,12 +983,32 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               resolvedProvider,
               proxyName,
               testUrl,
-              timeout
+              timeout,
+              expectedStatus
             );
-            delay = typeof res?.delay === 'number' && res.delay > 0 ? res.delay : 0;
+            if (res && typeof res.delay === 'number') {
+              delay = res.delay > 0 ? res.delay : 0;
+            } else {
+              // 兼容部分内核返回 204 无 body 的情况，回退至 /proxies/{name}/delay
+              const fallbackRes = await client.testProxyDelay(
+                proxyName,
+                testUrl,
+                timeout,
+                expectedStatus
+              );
+              delay =
+                typeof fallbackRes?.delay === 'number' && fallbackRes.delay > 0
+                  ? fallbackRes.delay
+                  : 0;
+            }
           } catch (err) {
-            if (isNotFoundErr(err)) {
-              const fallbackRes = await client.testProxyDelay(proxyName, testUrl, timeout);
+            if (isFallbackableEndpointErr(err)) {
+              const fallbackRes = await client.testProxyDelay(
+                proxyName,
+                testUrl,
+                timeout,
+                expectedStatus
+              );
               delay =
                 typeof fallbackRes?.delay === 'number' && fallbackRes.delay > 0
                   ? fallbackRes.delay
@@ -980,7 +1019,7 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }
         } else {
           try {
-            const res = await client.testProxyDelay(proxyName, testUrl, timeout);
+            const res = await client.testProxyDelay(proxyName, testUrl, timeout, expectedStatus);
             delay = typeof res?.delay === 'number' && res.delay > 0 ? res.delay : 0;
           } catch (err) {
             if (isNotFoundErr(err) && !isGroup) {
@@ -1005,7 +1044,8 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   matchedProv,
                   proxyName,
                   testUrl,
-                  timeout
+                  timeout,
+                  expectedStatus
                 );
                 delay =
                   typeof provRes?.delay === 'number' && provRes.delay > 0 ? provRes.delay : 0;
@@ -1039,19 +1079,23 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }
         }
         return delay;
-      } catch {
+      } catch (err) {
         const ts = new Date().toISOString();
         setProxies((prev) =>
           applyDelayEntriesToProxies(
             prev,
-            [{ name: proxyName, delay: 0, providerName: options?.providerName }],
+            [{ name: proxyName, delay: 0, providerName: resolvedProvider }],
             testUrl,
             ts,
             proxyProvidersRef.current
           )
         );
         if (!silent) {
-          notify(`「${proxyName}」测速超时或失败`, 'warning');
+          const detail =
+            err instanceof MihomoHttpError && err.status !== 503 && err.status !== 504
+              ? ` (HTTP ${err.status})`
+              : '';
+          notify(`「${proxyName}」测速超时或失败${detail}`, 'warning');
         }
         return 0;
       } finally {
@@ -1077,9 +1121,12 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return null;
       }
 
+      // 优先遵循策略组在 Mihomo 中配置的 testUrl / expectedStatus（核心控制模式），未配置时回退到面板测速设置
       const testUrl =
+        (group.testUrl || '').trim() ||
         (settingsRef.current.latencyTestUrl || '').trim() ||
         'https://www.gstatic.com/generate_204';
+      const expectedStatus = (group.expectedStatus || '').trim() || undefined;
       const timeout = settingsRef.current.latencyTimeout || 5000;
 
       setTestingGroups((prev) => ({ ...prev, [groupName]: true }));
@@ -1131,7 +1178,11 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         if (activeProfile.isDemo) {
           const pairs = await runWithConcurrency(members, 8, async (name) => {
-            const d = await testSingleProxyDelay(name, { silent: true });
+            const d = await testSingleProxyDelay(name, {
+              silent: true,
+              testUrl,
+              expectedStatus,
+            });
             return [name, d && d > 0 ? d : 0] as const;
           });
           for (const [name, d] of pairs) {
@@ -1162,7 +1213,8 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
 
         try {
-          const resultMap = (await client.testGroupDelay(groupName, testUrl, timeout)) || {};
+          const resultMap =
+            (await client.testGroupDelay(groupName, testUrl, timeout, expectedStatus)) || {};
           const ts = new Date().toISOString();
           const immediateUpdates: Array<{ name: string; delay: number }> = [];
 
@@ -1193,7 +1245,11 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
           if (singleNodeMembers.length > 0 && singleSucceededCount === 0) {
             const probed = await runWithConcurrency(singleNodeMembers, 8, async (name) => {
-              const d = await testSingleProxyDelay(name, { silent: true });
+              const d = await testSingleProxyDelay(name, {
+                silent: true,
+                testUrl,
+                expectedStatus,
+              });
               return [name, d && d > 0 ? d : 0] as const;
             });
             for (const [name, d] of probed) {
@@ -1241,7 +1297,11 @@ export const MihomoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           } else {
             // 降级为逐节点限流并发测速（支持单节点 provider healthcheck 与嵌套策略组）
             const probed = await runWithConcurrency(members, 8, async (name) => {
-              const d = await testSingleProxyDelay(name, { silent: true });
+              const d = await testSingleProxyDelay(name, {
+                silent: true,
+                testUrl,
+                expectedStatus,
+              });
               return [name, d && d > 0 ? d : 0] as const;
             });
             for (const [name, d] of probed) {

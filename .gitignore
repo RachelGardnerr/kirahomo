@@ -7,17 +7,7 @@ node_modules
 dist
 dist-ssr
 dist.zip
-*.apk
-*.jks
-*.keystore
 *.local
-
-# Android Gradle 临时产物与自动同步的前端静态资源
-android/.gradle/
-android/build/
-android/app/build/
-android/app/src/main/assets/www/
-android/local.properties
 
 # Logs
 logs

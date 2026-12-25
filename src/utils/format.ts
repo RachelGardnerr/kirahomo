@@ -97,13 +97,28 @@ export function formatRemainingDays(unixSeconds?: number): string | null {
   return `剩余 ${diffDays} 天`;
 }
 
+function parseHistoryTimeMs(iso?: string): number {
+  if (!iso) return 0;
+  const trimmed = iso.trim();
+  if (!trimmed || trimmed.startsWith('0001-01-01')) return 0;
+  // 截断 Go RFC3339Nano 超过 3 位的小数秒，兼容部分 Android WebView 的 Date.parse
+  const normalized = trimmed.replace(/\.(\d{3})\d+/, '.$1');
+  const parsed = Date.parse(normalized);
+  if (!Number.isFinite(parsed) || parsed <= 946_684_800_000) return 0;
+  return parsed;
+}
+
 function getLastHistoryEntry(history?: ProxyDelayHistory[]): { timeMs: number; delay: number } | null {
   if (!history || history.length === 0) return null;
   const last = history[history.length - 1];
-  if (typeof last.delay !== 'number') return null;
-  const parsed = last.time ? Date.parse(last.time) : 0;
+  if (!last || typeof last.delay !== 'number' || !Number.isFinite(last.delay)) return null;
+  const rawTime = typeof last.time === 'string' ? last.time.trim() : '';
+  // Go 零值时间 (0001-01-01) 且 delay=0 属于未测速占位，不应误显示为“超时”
+  if (last.delay <= 0 && rawTime.startsWith('0001-01-01')) {
+    return null;
+  }
   return {
-    timeMs: Number.isFinite(parsed) ? parsed : 0,
+    timeMs: parseHistoryTimeMs(rawTime),
     delay: last.delay,
   };
 }
@@ -114,36 +129,128 @@ export function getLatestDelay(history?: { delay: number }[]): number | null {
   return typeof last.delay === 'number' ? last.delay : null;
 }
 
-// 兼容 Mihomo extra[testUrl].history 与 history 字段，优先取时间戳最新的延迟记录
-export function getProxyLatestDelay(item?: ProxyItem | null, preferredUrl?: string): number | null {
-  if (!item) return null;
-  const baseEntry = getLastHistoryEntry(item.history);
-  const cleanUrl = (preferredUrl || '').trim();
-  const preferredEntry =
-    cleanUrl && item.extra?.[cleanUrl]?.history
-      ? getLastHistoryEntry(item.extra[cleanUrl].history)
-      : null;
-
-  if (preferredEntry && baseEntry) {
-    return preferredEntry.timeMs >= baseEntry.timeMs ? preferredEntry.delay : baseEntry.delay;
-  }
-  if (preferredEntry) return preferredEntry.delay;
-  if (baseEntry) return baseEntry.delay;
-
-  if (item.extra) {
-    let newest: { timeMs: number; delay: number } | null = null;
-    for (const bucket of Object.values(item.extra)) {
-      const entry = getLastHistoryEntry(bucket?.history);
-      if (entry && (!newest || entry.timeMs >= newest.timeMs)) {
-        newest = entry;
-      }
+function normalizePreferredUrls(
+  preferredUrls?: string | Array<string | undefined | null>
+): string[] {
+  const raw = Array.isArray(preferredUrls) ? preferredUrls : [preferredUrls];
+  const out: string[] = [];
+  for (const u of raw) {
+    const clean = (u || '').trim();
+    if (clean && !out.includes(clean)) {
+      out.push(clean);
     }
-    if (newest) return newest.delay;
   }
-  return null;
+  return out;
 }
 
-// 解析策略组当前生效节点的延迟（支持嵌套策略组链并避免空 history 阻断回退）
+interface DelayCandidate {
+  timeMs: number;
+  delay: number;
+  alive?: boolean;
+  source: 'extra' | 'history';
+  url?: string;
+  priority: number;
+}
+
+function compareDelayCandidates(a: DelayCandidate, b: DelayCandidate): number {
+  const timeDiff = a.timeMs - b.timeMs;
+  if (Math.abs(timeDiff) > 1000) {
+    return timeDiff;
+  }
+  // 同一秒内或缺少时间戳时：优先有效正延迟，其次高优先级 URL，其次精确时间戳
+  const aPositive = a.delay > 0 ? 1 : 0;
+  const bPositive = b.delay > 0 ? 1 : 0;
+  if (aPositive !== bPositive) return aPositive - bPositive;
+  if (a.priority !== b.priority) return a.priority - b.priority;
+  return timeDiff;
+}
+
+// 兼容 Mihomo history 与全部 extra[url].history：
+// 1. 若策略组/订阅自带 testUrl（preferredUrls 首项且与 extra 键精确匹配），优先对齐核心控制模式返回该 testUrl 的最新记录
+// 2. 否则按时间戳在 history 与全部 extra[url] 中取最新结果，防止启动期或默认 health-check 的 history=0 屏蔽其他面板写入 extra[url] 的正常延迟
+// 3. 当手工测速在当前测速 URL 确实超时时，准确显示超时
+export function getProxyLatestDelay(
+  item?: ProxyItem | null,
+  preferredUrls?: string | Array<string | undefined | null>
+): number | null {
+  if (!item) return null;
+  const prefs = normalizePreferredUrls(preferredUrls);
+  // 若传入了多个候选 URL（通常为 [group.testUrl, settings.latencyTestUrl]），且首项专属 testUrl 在 extra 中已有正延迟记录，优先采用它
+  if (prefs.length > 1 && item.extra) {
+    const primaryUrl = prefs[0];
+    const primaryBucket = item.extra[primaryUrl];
+    const primaryEntry = getLastHistoryEntry(primaryBucket?.history);
+    if (primaryEntry && primaryEntry.delay > 0) {
+      return primaryEntry.delay;
+    }
+  }
+
+  const candidates: DelayCandidate[] = [];
+
+  const baseEntry = getLastHistoryEntry(item.history);
+  if (baseEntry) {
+    candidates.push({
+      timeMs: baseEntry.timeMs,
+      delay: baseEntry.delay,
+      alive: item.alive,
+      source: 'history',
+      priority: 0,
+    });
+  }
+
+  const extraEntries: DelayCandidate[] = [];
+  if (item.extra) {
+    for (const [url, bucket] of Object.entries(item.extra)) {
+      const entry = getLastHistoryEntry(bucket?.history);
+      if (!entry) continue;
+      const prefIdx = prefs.indexOf(url);
+      const priority = prefIdx >= 0 ? 100 - prefIdx : 10;
+      const cand: DelayCandidate = {
+        timeMs: entry.timeMs,
+        delay: entry.delay,
+        alive: bucket?.alive,
+        source: 'extra',
+        url,
+        priority,
+      };
+      extraEntries.push(cand);
+      candidates.push(cand);
+    }
+  }
+
+  if (candidates.length === 0) return null;
+
+  let best = candidates[0];
+  for (let i = 1; i < candidates.length; i += 1) {
+    if (compareDelayCandidates(candidates[i], best) > 0) {
+      best = candidates[i];
+    }
+  }
+
+  // 若胜出项仅来自默认 history 且为 0（超时），而没有任何优先测速 URL 明确记录更新的超时，
+  // 但 extra 中存在其他面板/配置 URL 测得的有效可用延迟，则优先展示该有效延迟，避免刚启动全显“超时”
+  if (best.source === 'history' && best.delay <= 0 && extraEntries.length > 0) {
+    const positiveExtras = extraEntries.filter((c) => c.delay > 0 && c.alive !== false);
+    if (positiveExtras.length > 0) {
+      let bestPositive = positiveExtras[0];
+      for (let i = 1; i < positiveExtras.length; i += 1) {
+        if (compareDelayCandidates(positiveExtras[i], bestPositive) > 0) {
+          bestPositive = positiveExtras[i];
+        }
+      }
+      const preferredFailedNewer = extraEntries.some(
+        (c) => c.priority >= 50 && c.delay <= 0 && c.timeMs >= bestPositive.timeMs
+      );
+      if (!preferredFailedNewer) {
+        return bestPositive.delay;
+      }
+    }
+  }
+
+  return best.delay;
+}
+
+// 解析策略组当前生效节点的延迟：优先沿 now 链向下直达最终叶子节点，避免中间策略组自带 stale delay=0 遮蔽正常节点延迟
 export function getGroupCurrentDelay(
   proxies: Record<string, ProxyItem>,
   group?: ProxyItem | null,
@@ -151,6 +258,10 @@ export function getGroupCurrentDelay(
 ): number | null {
   if (!group) return null;
   const visited = new Set<string>([group.name]);
+  const chain: ProxyItem[] = [group];
+  const collectedUrls: Array<string | undefined> = [];
+  if (group.testUrl) collectedUrls.push(group.testUrl);
+
   let cursor: ProxyItem | undefined = group;
   for (let depth = 0; depth < 8; depth += 1) {
     const nextName: string | undefined = cursor?.now;
@@ -158,15 +269,70 @@ export function getGroupCurrentDelay(
     visited.add(nextName);
     const nextItem: ProxyItem | undefined = proxies[nextName];
     if (!nextItem) break;
-    const nextDelay = getProxyLatestDelay(nextItem, preferredUrl);
-    if (nextDelay !== null) return nextDelay;
+    chain.push(nextItem);
+    if (nextItem.testUrl) collectedUrls.unshift(nextItem.testUrl);
     if (isProxyGroupType(nextItem.type)) {
       cursor = nextItem;
       continue;
     }
     break;
   }
-  return getProxyLatestDelay(group, preferredUrl);
+
+  collectedUrls.push(preferredUrl);
+
+  // 从最深叶子节点向根节点回溯：叶子节点有延迟（无论正值或真实超时）优先采用；若无记录再回退到上游组
+  for (let i = chain.length - 1; i >= 0; i -= 1) {
+    const d = getProxyLatestDelay(chain[i], collectedUrls);
+    if (d !== null) return d;
+  }
+  return null;
+}
+
+function pickFresherHistory(
+  primary?: ProxyDelayHistory[],
+  secondary?: ProxyDelayHistory[]
+): { history: ProxyDelayHistory[]; fromSecondary: boolean } {
+  const a = Array.isArray(primary) ? primary : [];
+  const b = Array.isArray(secondary) ? secondary : [];
+  const aLast = getLastHistoryEntry(a);
+  const bLast = getLastHistoryEntry(b);
+  if (!aLast && !bLast) return { history: a.length >= b.length ? a : b, fromSecondary: b.length > a.length };
+  if (!aLast) return { history: b, fromSecondary: true };
+  if (!bLast) return { history: a, fromSecondary: false };
+  if (bLast.timeMs > aLast.timeMs) return { history: b, fromSecondary: true };
+  if (bLast.timeMs < aLast.timeMs) return { history: a, fromSecondary: false };
+  if (bLast.delay > 0 && aLast.delay <= 0) return { history: b, fromSecondary: true };
+  return { history: a, fromSecondary: false };
+}
+
+function mergeExtraDelayMaps(
+  primary?: Record<string, { alive?: boolean; history?: ProxyDelayHistory[] }>,
+  secondary?: Record<string, { alive?: boolean; history?: ProxyDelayHistory[] }>
+): Record<string, { alive?: boolean; history?: ProxyDelayHistory[] }> | undefined {
+  if (!primary && !secondary) return undefined;
+  const out: Record<string, { alive?: boolean; history?: ProxyDelayHistory[] }> = {};
+  const keys = new Set([
+    ...Object.keys(primary || {}),
+    ...Object.keys(secondary || {}),
+  ]);
+  for (const key of keys) {
+    const pBucket = primary?.[key];
+    const sBucket = secondary?.[key];
+    if (pBucket && !sBucket) {
+      out[key] = pBucket;
+    } else if (!pBucket && sBucket) {
+      out[key] = sBucket;
+    } else if (pBucket && sBucket) {
+      const picked = pickFresherHistory(pBucket.history, sBucket.history);
+      out[key] = {
+        alive: picked.fromSecondary
+          ? sBucket.alive ?? pBucket.alive
+          : pBucket.alive ?? sBucket.alive,
+        history: picked.history,
+      };
+    }
+  }
+  return out;
 }
 
 // 合并 GET /proxies 与 GET /providers/proxies（兼容 Mihomo v1.19.28+ 不再把 provider 节点混入 /proxies 的变更）
@@ -204,34 +370,42 @@ export function mergeProxiesWithProviders(
           providerName: provName,
         };
       } else if (!isProxyGroupType(existing.type)) {
-        const existingLast = getLastHistoryEntry(existing.history);
-        const nodeLast = getLastHistoryEntry(node.history);
-        const pickNodeHistory =
-          Boolean(nodeLast) && (!existingLast || nodeLast!.timeMs > existingLast.timeMs);
+        const pickedHist = pickFresherHistory(existing.history, node.history);
         merged[node.name] = {
           ...node,
           ...existing,
           type: existing.type || node.type,
           udp: existing.udp ?? node.udp,
           tfo: existing.tfo ?? node.tfo,
-          alive: pickNodeHistory ? node.alive : existing.alive ?? node.alive,
-          history: pickNodeHistory ? node.history : existing.history,
-          extra: { ...(node.extra || {}), ...(existing.extra || {}) },
+          alive: pickedHist.fromSecondary ? node.alive ?? existing.alive : existing.alive ?? node.alive,
+          history: pickedHist.history,
+          extra: mergeExtraDelayMaps(existing.extra, node.extra),
           providerName: existing.providerName || provName,
         };
       }
     }
   }
 
-  // 第二轮：兜底补齐 Compatible 内联集合中尚未出现在 /proxies 的节点
+  // 第二轮：兜底补齐 Compatible 内联集合中的节点，并合并更新的 history/extra 延迟记录
   for (const provider of compatibleProviders) {
     for (const node of provider.proxies || []) {
-      if (!node || !node.name || merged[node.name]) continue;
-      merged[node.name] = {
-        ...node,
-        history: Array.isArray(node.history) ? node.history : [],
-        providerName: node['provider-name'] || undefined,
-      };
+      if (!node || !node.name) continue;
+      const existing = merged[node.name];
+      if (!existing) {
+        merged[node.name] = {
+          ...node,
+          history: Array.isArray(node.history) ? node.history : [],
+          providerName: node['provider-name'] || undefined,
+        };
+      } else if (!isProxyGroupType(existing.type)) {
+        const pickedHist = pickFresherHistory(existing.history, node.history);
+        merged[node.name] = {
+          ...existing,
+          alive: pickedHist.fromSecondary ? node.alive ?? existing.alive : existing.alive ?? node.alive,
+          history: pickedHist.history,
+          extra: mergeExtraDelayMaps(existing.extra, node.extra),
+        };
+      }
     }
   }
 

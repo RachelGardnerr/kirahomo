@@ -121,7 +121,8 @@ export class MihomoClient {
   public async testProxyDelay(
     proxyName: string,
     testUrl: string,
-    timeout = 5000
+    timeout = 5000,
+    expectedStatus?: string
   ): Promise<{ delay: number }> {
     const safeUrl = (testUrl || '').trim() || DEFAULT_LATENCY_TEST_URL;
     const safeTimeout = Number.isFinite(timeout) && timeout > 0 ? Math.round(timeout) : 5000;
@@ -129,6 +130,10 @@ export class MihomoClient {
       url: safeUrl,
       timeout: String(safeTimeout),
     });
+    const cleanExpected = (expectedStatus || '').trim();
+    if (cleanExpected) {
+      params.set('expected', cleanExpected);
+    }
     return this.request<{ delay: number }>(
       `/proxies/${encodeURIComponent(proxyName)}/delay?${params.toString()}`,
       undefined,
@@ -140,7 +145,8 @@ export class MihomoClient {
     providerName: string,
     proxyName: string,
     testUrl: string,
-    timeout = 5000
+    timeout = 5000,
+    expectedStatus?: string
   ): Promise<{ delay: number }> {
     const safeUrl = (testUrl || '').trim() || DEFAULT_LATENCY_TEST_URL;
     const safeTimeout = Number.isFinite(timeout) && timeout > 0 ? Math.round(timeout) : 5000;
@@ -148,6 +154,10 @@ export class MihomoClient {
       url: safeUrl,
       timeout: String(safeTimeout),
     });
+    const cleanExpected = (expectedStatus || '').trim();
+    if (cleanExpected) {
+      params.set('expected', cleanExpected);
+    }
     return this.request<{ delay: number }>(
       `/providers/proxies/${encodeURIComponent(providerName)}/${encodeURIComponent(proxyName)}/healthcheck?${params.toString()}`,
       undefined,
@@ -158,7 +168,8 @@ export class MihomoClient {
   public async testGroupDelay(
     groupName: string,
     testUrl: string,
-    timeout = 5000
+    timeout = 5000,
+    expectedStatus?: string
   ): Promise<Record<string, number>> {
     const safeUrl = (testUrl || '').trim() || DEFAULT_LATENCY_TEST_URL;
     const safeTimeout = Number.isFinite(timeout) && timeout > 0 ? Math.round(timeout) : 5000;
@@ -166,6 +177,10 @@ export class MihomoClient {
       url: safeUrl,
       timeout: String(safeTimeout),
     });
+    const cleanExpected = (expectedStatus || '').trim();
+    if (cleanExpected) {
+      params.set('expected', cleanExpected);
+    }
     return this.request<Record<string, number>>(
       `/group/${encodeURIComponent(groupName)}/delay?${params.toString()}`
     );

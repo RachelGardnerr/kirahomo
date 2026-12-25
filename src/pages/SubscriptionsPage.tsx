@@ -334,7 +334,10 @@ export const SubscriptionsPage: React.FC = () => {
                       <div className="proxy-nodes-grid compact sub-nodes-grid">
                         {subNodes.map((node) => {
                           const liveNode = proxies[node.name] || node;
-                          const delay = getProxyLatestDelay(liveNode, settings.latencyTestUrl);
+                          const delay = getProxyLatestDelay(liveNode, [
+                            prov.testUrl,
+                            settings.latencyTestUrl,
+                          ]);
                           const tier = getDelayTier(delay);
                           const isTesting = Boolean(testingNodes[node.name]);
                           const region = extractRegionTag(node.name);
@@ -344,7 +347,10 @@ export const SubscriptionsPage: React.FC = () => {
                               key={`${prov.name}-${node.name}`}
                               className="proxy-node-card readonly"
                               onClick={() =>
-                                testSingleProxyDelay(node.name, { providerName: prov.name })
+                                testSingleProxyDelay(node.name, {
+                                  providerName: prov.name,
+                                  testUrl: prov.testUrl,
+                                })
                               }
                               title="点击单独测速"
                             >
@@ -364,7 +370,10 @@ export const SubscriptionsPage: React.FC = () => {
                                   } mono`}
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    testSingleProxyDelay(node.name, { providerName: prov.name });
+                                    testSingleProxyDelay(node.name, {
+                                      providerName: prov.name,
+                                      testUrl: prov.testUrl,
+                                    });
                                   }}
                                   disabled={isTesting}
                                   title="点击单独测速"

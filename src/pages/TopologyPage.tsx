@@ -797,9 +797,18 @@ export const TopologyPage: React.FC = () => {
                     {(selectedNode.proxyItem.all || []).slice(0, 14).map((member) => {
                       const isNow = selectedNode.proxyItem?.now === member;
                       const mItem = proxies[member];
-                      const mDelay = getProxyLatestDelay(mItem, settings.latencyTestUrl);
+                      const grpTestUrl = selectedNode.proxyItem?.testUrl;
+                      const grpExpected = selectedNode.proxyItem?.expectedStatus;
+                      const mDelay =
+                        mItem && isProxyGroupType(mItem.type)
+                          ? getGroupCurrentDelay(proxies, mItem, grpTestUrl || settings.latencyTestUrl)
+                          : getProxyLatestDelay(mItem, [grpTestUrl, settings.latencyTestUrl]);
                       const canSelect = selectedNode.proxyItem?.type === 'Selector';
                       const isTesting = Boolean(testingNodes[member]);
+                      const memberTestOpts = {
+                        testUrl: grpTestUrl,
+                        expectedStatus: grpExpected,
+                      };
                       return (
                         <div
                           key={member}
@@ -810,7 +819,7 @@ export const TopologyPage: React.FC = () => {
                             if (canSelect) {
                               switchProxy(selectedNode.label, member);
                             } else {
-                              testSingleProxyDelay(member);
+                              testSingleProxyDelay(member, memberTestOpts);
                             }
                           }}
                           onKeyDown={(e) => {
@@ -819,7 +828,7 @@ export const TopologyPage: React.FC = () => {
                               if (canSelect) {
                                 switchProxy(selectedNode.label, member);
                               } else {
-                                testSingleProxyDelay(member);
+                                testSingleProxyDelay(member, memberTestOpts);
                               }
                             }
                           }}
@@ -834,7 +843,7 @@ export const TopologyPage: React.FC = () => {
                             } mono`}
                             onClick={(e) => {
                               e.stopPropagation();
-                              testSingleProxyDelay(member);
+                              testSingleProxyDelay(member, memberTestOpts);
                             }}
                             disabled={isTesting}
                             title="点击单独测速"

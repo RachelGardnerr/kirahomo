@@ -1,14 +1,19 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   ArrowDownCircle,
   ArrowUpCircle,
+  Check,
+  Copy,
   Cpu,
   Database,
+  ExternalLink,
   Flame,
   Globe2,
   HardDrive,
+  Layers,
   Network,
+  Pencil,
   RefreshCw,
   RotateCcw,
   Shield,
@@ -18,7 +23,9 @@ import {
 } from 'lucide-react';
 import { TrafficChart } from '../components/TrafficChart';
 import { useMihomo } from '../context/MihomoContext';
+import { probeDualExitIps, type ExitIpEntry, type ExitIpResult } from '../services/exitIpProbe';
 import type { NavTab, ProxyMode } from '../types/mihomo';
+import { openExternalUrl } from '../utils/appBridge';
 import {
   extractRegionTag,
   formatBytes,
@@ -38,6 +45,14 @@ import {
 interface OverviewPageProps {
   onNavigate: (tab: NavTab) => void;
 }
+
+const DEFAULT_SUBSTORE_URL = 'https://sub-store.vercel.app';
+
+const SUBSTORE_PRESETS = [
+  { label: '官方 Vercel 前端', url: 'https://sub-store.vercel.app' },
+  { label: '本地 :3001', url: 'http://127.0.0.1:3001' },
+  { label: '本地 :3000', url: 'http://127.0.0.1:3000' },
+];
 
 const MODE_OPTIONS: Array<{ id: ProxyMode; label: string; desc: string; emoji: string }> = [
   { id: 'rule', label: '规则分流', desc: '智能分流国内外流量', emoji: '🌸' },
@@ -60,6 +75,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
     rules,
     config,
     settings,
+    updateSettings,
+    notify,
     switchMode,
     testGroupDelay,
     testingGroups,
@@ -71,6 +88,115 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
     closeAllConnections,
     pokeMascot,
   } = useMihomo();
+
+  const [exitIp, setExitIp] = useState<ExitIpResult | null>(null);
+  const [probingIp, setProbingIp] = useState(false);
+  const [copiedIp, setCopiedIp] = useState<string | null>(null);
+  const [editingSubStore, setEditingSubStore] = useState(false);
+  const [subStoreDraft, setSubStoreDraft] = useState(settings.subStoreUrl || DEFAULT_SUBSTORE_URL);
+
+  useEffect(() => {
+    setSubStoreDraft(settings.subStoreUrl || DEFAULT_SUBSTORE_URL);
+  }, [settings.subStoreUrl]);
+
+  const refreshExitIp = useCallback(
+    async (silent = false) => {
+      setProbingIp(true);
+      try {
+        const res = await probeDualExitIps();
+        setExitIp(res);
+        if (!silent) {
+          const ok = res.domestic.ok || res.overseas.ok;
+          notify(
+            ok ? '国内外出口 IP 检测完成 ✨' : '出口 IP 探测超时，请检查网络连接',
+            ok ? 'success' : 'warning'
+          );
+        }
+      } catch (err) {
+        if (!silent) {
+          notify(`出口 IP 检测失败: ${(err as Error).message}`, 'error');
+        }
+      } finally {
+        setProbingIp(false);
+      }
+    },
+    [notify]
+  );
+
+  useEffect(() => {
+    void refreshExitIp(true);
+  }, [refreshExitIp]);
+
+  const handleCopyText = async (text: string | null, label: string) => {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedIp(text);
+      notify(`已复制${label}: ${text}`, 'info');
+      window.setTimeout(() => setCopiedIp((cur) => (cur === text ? null : cur)), 1600);
+    } catch {
+      notify(`${label}: ${text}`, 'info');
+    }
+  };
+
+  const resolvedSubStoreUrl = (settings.subStoreUrl || DEFAULT_SUBSTORE_URL).trim() || DEFAULT_SUBSTORE_URL;
+
+  const handleSaveSubStoreUrl = () => {
+    const trimmed = subStoreDraft.trim() || DEFAULT_SUBSTORE_URL;
+    if (!/^https?:\/\//i.test(trimmed)) {
+      notify('请输入以 http:// 或 https:// 开头的 Sub-Store 地址', 'warning');
+      return;
+    }
+    updateSettings({ subStoreUrl: trimmed });
+    setEditingSubStore(false);
+    notify('Sub-Store 快捷入口地址已更新 ✨', 'success');
+  };
+
+  const renderExitIpCard = (
+    title: string,
+    flag: string,
+    badge: string,
+    entry: ExitIpEntry | undefined
+  ) => (
+    <div className="overview-exit-box">
+      <div className="overview-exit-head">
+        <span className="overview-exit-title">
+          <span>{flag}</span>
+          <strong>{title}</strong>
+        </span>
+        <span className="mini-tag mono">{badge}</span>
+      </div>
+      {probingIp && !entry ? (
+        <div className="overview-exit-muted">正在探测出口节点...</div>
+      ) : entry?.ok && entry.ip ? (
+        <>
+          <div className="overview-exit-ip-row">
+            <strong className="overview-exit-ip mono">{entry.ip}</strong>
+            <button
+              type="button"
+              className="icon-btn small"
+              onClick={() => handleCopyText(entry.ip, title)}
+              title="复制 IP"
+            >
+              {copiedIp === entry.ip ? <Check size={13} /> : <Copy size={13} />}
+            </button>
+          </div>
+          <div className="overview-exit-loc">
+            <span>{entry.location || '未知归属地'}</span>
+            {entry.isp && <span className="overview-exit-isp"> · {entry.isp}</span>}
+          </div>
+          <div className="overview-exit-foot mono">
+            <span>{entry.source}</span>
+            {entry.latencyMs != null && <span>{entry.latencyMs} ms</span>}
+          </div>
+        </>
+      ) : (
+        <div className="overview-exit-muted">
+          {probingIp ? '探测中...' : entry?.error || '暂未获取到出口 IP'}
+        </div>
+      )}
+    </div>
+  );
 
   const keyGroups = useMemo(() => {
     return Object.values(proxies)
@@ -285,6 +411,119 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                 );
               })
             )}
+          </div>
+        </div>
+      </section>
+
+      {/* 国内外出口 IP + Sub-Store 快捷入口 */}
+      <section className="overview-bottom-grid">
+        <div className="panel-card glass-card">
+          <div className="panel-card-header">
+            <div className="panel-title-wrap">
+              <Globe2 size={18} className="accent-cyan-icon" />
+              <div>
+                <h2>国内外出口 IP</h2>
+                <p>
+                  {exitIp?.viaKiraBoxDaemon
+                    ? '已通过 KiraBox 守护进程并发探测直连与代理出口'
+                    : '直连国内与代理海外出口实时归属探测'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn-secondary small"
+              disabled={probingIp}
+              onClick={() => refreshExitIp(false)}
+            >
+              <RefreshCw size={13} className={probingIp ? 'spinning' : ''} />
+              <span>{probingIp ? '检测中...' : '刷新检测'}</span>
+            </button>
+          </div>
+
+          <div className="overview-exit-grid">
+            {renderExitIpCard('国内出口 IP', '🇨🇳', '直连', exitIp?.domestic)}
+            {renderExitIpCard(
+              '海外出口 IP',
+              '🌍',
+              exitIp?.overseas.countryCode || '代理',
+              exitIp?.overseas
+            )}
+          </div>
+        </div>
+
+        <div className="panel-card glass-card">
+          <div className="panel-card-header">
+            <div className="panel-title-wrap">
+              <Layers size={18} className="accent-pink-icon" />
+              <div>
+                <h2>Sub-Store 订阅工坊</h2>
+                <p>一键前往 Sub-Store 管理多机场订阅、节点筛选与覆写脚本</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="text-link-btn"
+              onClick={() => setEditingSubStore((v) => !v)}
+            >
+              <Pencil size={13} /> {editingSubStore ? '收起' : '自定义地址'}
+            </button>
+          </div>
+
+          <div className="overview-substore-url mono" title={resolvedSubStoreUrl}>
+            <span>当前入口</span>
+            <strong>{resolvedSubStoreUrl}</strong>
+          </div>
+
+          {editingSubStore && (
+            <div className="overview-substore-editor">
+              <div className="overview-substore-input-row">
+                <input
+                  type="url"
+                  value={subStoreDraft}
+                  onChange={(e) => setSubStoreDraft(e.target.value)}
+                  placeholder="https://sub-store.vercel.app 或 http://127.0.0.1:3001"
+                />
+                <button
+                  type="button"
+                  className="btn-primary small"
+                  onClick={handleSaveSubStoreUrl}
+                >
+                  保存
+                </button>
+              </div>
+              <div className="overview-substore-presets">
+                {SUBSTORE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.url}
+                    type="button"
+                    className={`chip-btn mini ${subStoreDraft.trim() === preset.url ? 'active' : ''}`}
+                    onClick={() => setSubStoreDraft(preset.url)}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="overview-substore-actions">
+            <button
+              type="button"
+              className="btn-primary small"
+              onClick={() => openExternalUrl(resolvedSubStoreUrl)}
+            >
+              <ExternalLink size={14} />
+              <span>打开 Sub-Store</span>
+            </button>
+            <button
+              type="button"
+              className="btn-secondary small"
+              onClick={() => handleCopyText(resolvedSubStoreUrl, 'Sub-Store 地址')}
+            >
+              {copiedIp === resolvedSubStoreUrl ? <Check size={14} /> : <Copy size={14} />}
+              <span>复制入口链接</span>
+            </button>
           </div>
         </div>
       </section>
