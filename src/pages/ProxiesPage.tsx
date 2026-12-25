@@ -19,8 +19,10 @@ import {
   getDelayTier,
   getGroupCurrentDelay,
   getProxyLatestDelay,
+  hasEmbeddedOrLeadingEmoji,
   isProxyGroupType,
   isRealSubscriptionProvider,
+  sortProxyGroupsByConfigOrder,
 } from '../utils/format';
 
 type SortMode = 'default' | 'delay-asc' | 'name-asc';
@@ -56,11 +58,7 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
     const list = Object.values(proxies).filter(
       (item) => isProxyGroupType(item.type) && !item.hidden && Array.isArray(item.all)
     );
-    return list.sort((a, b) => {
-      if (a.name === 'GLOBAL') return 1;
-      if (b.name === 'GLOBAL') return -1;
-      return 0;
-    });
+    return sortProxyGroupsByConfigOrder(proxies, list);
   }, [proxies]);
 
   const realSubsCount = useMemo(
@@ -368,6 +366,7 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
                         const tier = getDelayTier(delay);
                         const isTesting = Boolean(testingNodes[nodeName]);
                         const region = extractRegionTag(nodeName);
+                        const showPrefixFlag = !hasEmbeddedOrLeadingEmoji(nodeName);
                         const memberTestOpts = {
                           testUrl: group.testUrl,
                           expectedStatus: group.expectedStatus,
@@ -394,7 +393,7 @@ export const ProxiesPage: React.FC<ProxiesPageProps> = ({ onNavigate }) => {
                           >
                             {isSelected && <span className="selected-star">✦</span>}
                             <div className="node-top-row">
-                              <span className="node-flag">{region.emoji}</span>
+                              {showPrefixFlag && <span className="node-flag">{region.emoji}</span>}
                               <span className="node-name" title={nodeName}>
                                 {nodeName}
                               </span>

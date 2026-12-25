@@ -23,6 +23,7 @@ import {
   getGroupCurrentDelay,
   getProxyLatestDelay,
   isProxyGroupType,
+  sortProxyGroupsByConfigOrder,
 } from '../utils/format';
 
 type TopologyFilter = 'all' | 'active';
@@ -241,11 +242,14 @@ export const TopologyPage: React.FC = () => {
 
   // 构造三层二次元星轨拓扑图数据
   const graph = useMemo(() => {
-    const allGroups = Object.values(proxies).filter(
-      (p) => isProxyGroupType(p.type) && p.name !== 'GLOBAL' && !p.hidden
+    const allGroups = sortProxyGroupsByConfigOrder(
+      proxies,
+      Object.values(proxies).filter(
+        (p) => isProxyGroupType(p.type) && p.name !== 'GLOBAL' && !p.hidden
+      )
     );
 
-    // 优先展示当前有活跃连接的策略组
+    // 优先展示当前有活跃连接的策略组，同连接数保持启动配置顺序
     const sortedGroups = [...allGroups].sort((a, b) => {
       const ca = liveStats.groupConns.get(a.name)?.count || 0;
       const cb = liveStats.groupConns.get(b.name)?.count || 0;

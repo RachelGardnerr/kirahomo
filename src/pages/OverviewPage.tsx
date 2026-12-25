@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowDownCircle,
@@ -34,8 +34,10 @@ import {
   getDelayLabel,
   getDelayTier,
   getGroupCurrentDelay,
+  hasEmbeddedOrLeadingEmoji,
   isProxyGroupType,
   isRealSubscriptionProvider,
+  sortProxyGroupsByConfigOrder,
 } from '../utils/format';
 
 interface OverviewPageProps {
@@ -51,6 +53,7 @@ const MODE_OPTIONS: Array<{ id: ProxyMode; label: string; desc: string; emoji: s
 export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
   const {
     activeProfile,
+    connectionStatus,
     version,
     traffic,
     trafficHistory,
@@ -77,14 +80,31 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
   } = useMihomo();
 
   const [exitIp, setExitIp] = useState<ExitIpResult | null>(null);
-  const [probingIp, setProbingIp] = useState(false);
+  const [probingIp, setProbingIp] = useState(true);
   const [copiedIp, setCopiedIp] = useState<string | null>(null);
+  const probeSeqRef = useRef(0);
+  const lastAutoSigRef = useRef<string>('');
+
+  const keyGroups = useMemo(() => {
+    const groups = Object.values(proxies).filter(
+      (p) => isProxyGroupType(p.type) && p.name !== 'GLOBAL' && !p.hidden
+    );
+    return sortProxyGroupsByConfigOrder(proxies, groups).slice(0, 4);
+  }, [proxies]);
+
+  // 追踪代理模式、后端连接和主力策略组当前节点的签名，变动时自动重新探测真实出口 IP
+  const autoProbeSignature = useMemo(() => {
+    const primaryNow = keyGroups.map((g) => `${g.name}=${g.now || ''}`).join('|');
+    return `${activeProfile.id}|${connectionStatus}|${config?.mode || ''}|${primaryNow}`;
+  }, [activeProfile.id, connectionStatus, config?.mode, keyGroups]);
 
   const refreshExitIp = useCallback(
     async (silent = false) => {
+      const seq = ++probeSeqRef.current;
       setProbingIp(true);
       try {
         const res = await probeDualExitIps();
+        if (seq !== probeSeqRef.current) return;
         setExitIp(res);
         if (!silent) {
           const ok = res.domestic.ok || res.overseas.ok;
@@ -94,18 +114,43 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
           );
         }
       } catch (err) {
+        if (seq !== probeSeqRef.current) return;
         if (!silent) {
           notify(`出口 IP 检测失败: ${(err as Error).message}`, 'error');
         }
       } finally {
-        setProbingIp(false);
+        if (seq === probeSeqRef.current) {
+          setProbingIp(false);
+        }
       }
     },
     [notify]
   );
 
+  // 进入概览页立即自动探测；切换后端、切换模式或切换主力节点后自动防抖重测
   useEffect(() => {
-    void refreshExitIp(true);
+    const isInitial = lastAutoSigRef.current === '';
+    if (lastAutoSigRef.current === autoProbeSignature) return;
+    lastAutoSigRef.current = autoProbeSignature;
+    if (isInitial) {
+      void refreshExitIp(true);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void refreshExitIp(true);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [autoProbeSignature, refreshExitIp]);
+
+  // 切回页面前景时自动刷新一次真实出口 IP
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshExitIp(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
   }, [refreshExitIp]);
 
   const handleCopyText = async (text: string | null, label: string) => {
@@ -126,16 +171,16 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
     badge: string,
     entry: ExitIpEntry | undefined
   ) => (
-    <div className="overview-exit-box">
+    <div className={`overview-exit-box ${probingIp ? 'is-probing' : ''}`}>
       <div className="overview-exit-head">
         <span className="overview-exit-title">
           <span>{flag}</span>
           <strong>{title}</strong>
         </span>
-        <span className="mini-tag mono">{badge}</span>
+        <span className="mini-tag mono">{probingIp ? '检测中...' : badge}</span>
       </div>
       {probingIp && !entry ? (
-        <div className="overview-exit-muted">正在探测出口节点...</div>
+        <div className="overview-exit-muted">正在自动探测真实出口 IP...</div>
       ) : entry?.ok && entry.ip ? (
         <>
           <div className="overview-exit-ip-row">
@@ -160,17 +205,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
         </>
       ) : (
         <div className="overview-exit-muted">
-          {probingIp ? '探测中...' : entry?.error || '暂未获取到出口 IP'}
+          {probingIp ? '正在自动探测真实出口 IP...' : entry?.error || '暂未获取到出口 IP'}
         </div>
       )}
     </div>
   );
-
-  const keyGroups = useMemo(() => {
-    return Object.values(proxies)
-      .filter((p) => isProxyGroupType(p.type) && p.name !== 'GLOBAL' && !p.hidden)
-      .slice(0, 4);
-  }, [proxies]);
 
   const providersList = useMemo(
     () =>
@@ -359,7 +398,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
                         <span className="mini-tag">{group.type}</span>
                       </div>
                       <div className="quick-group-now">
-                        <span>{region.emoji}</span>
+                        {!hasEmbeddedOrLeadingEmoji(currentNodeName) && <span>{region.emoji}</span>}
                         <span className="truncate">{currentNodeName}</span>
                       </div>
                     </div>

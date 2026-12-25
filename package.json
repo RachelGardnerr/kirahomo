@@ -1,7 +1,7 @@
 {
   "name": "mihomo-anime-panel",
   "private": true,
-  "version": "1.5.3",
+  "version": "1.5.4",
   "description": "星穹幻境 · 二次元风格 Mihomo (Clash.Meta) Web 控制面板",
   "type": "module",
   "scripts": {

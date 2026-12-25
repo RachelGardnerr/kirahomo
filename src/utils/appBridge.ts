@@ -16,10 +16,41 @@ export function isEmbeddedInKiraBox(): boolean {
   try {
     if (typeof window.KiraBoxNative !== 'undefined') return true;
     if (window.__kiraEmbeddedHost === 'kirabox') return true;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('embed') === 'kirabox') return true;
   } catch {
     // ignore
   }
   return false;
+}
+
+export function getKiraBoxDaemonBaseUrl(): string {
+  if (typeof window !== 'undefined') {
+    try {
+      const nativeUrl = window.KiraBoxNative?.getDaemonBaseUrl?.();
+      if (nativeUrl && nativeUrl.trim()) {
+        return nativeUrl.trim().replace(/\/$/, '');
+      }
+      const params = new URLSearchParams(window.location.search);
+      const queryDaemon = params.get('daemon_url')?.trim();
+      if (queryDaemon && /^https?:\/\//i.test(queryDaemon)) {
+        return queryDaemon.replace(/\/$/, '');
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return 'http://127.0.0.1:19090';
+}
+
+export function getEmbeddedRoutingModeHint(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const mode = new URLSearchParams(window.location.search).get('routing_mode')?.trim();
+    return mode || null;
+  } catch {
+    return null;
+  }
 }
 
 export function compareSemver(a: string, b: string): number {

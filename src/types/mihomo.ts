@@ -170,6 +170,10 @@ export interface ConnectionMetadata {
   processPath?: string;
   specialProxy?: string;
   remoteDestination?: string;
+  inboundName?: string;
+  inboundIP?: string;
+  inboundPort?: string;
+  sniffHost?: string;
 }
 
 export interface ConnectionItem {
@@ -218,6 +222,11 @@ export interface MihomoConfig {
     device?: string;
     'auto-route'?: boolean;
   };
+  listeners?: Array<{
+    name?: string;
+    type?: string;
+    port?: number;
+  }>;
   'sniffing'?: boolean;
   'unified-delay'?: boolean;
 }

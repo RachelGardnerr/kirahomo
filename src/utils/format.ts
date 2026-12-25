@@ -473,6 +473,17 @@ export function extractRegionTag(name: string): { emoji: string; code: string } 
   return { emoji: '✨', code: 'NODE' };
 }
 
+// 检测节点/策略组名称是否已自带国旗 Emoji 或前置 Emoji，避免在卡片前重复叠加旗帜浪费宽度
+export function hasEmbeddedOrLeadingEmoji(name: string): boolean {
+  const trimmed = (name || '').trim();
+  if (!trimmed) return false;
+  // 包含任意区域指示符国旗（如 🇯🇵 🇩🇪 🇸🇬 🇭🇰 🇺🇸）
+  if (/[\u{1F1E6}-\u{1F1FF}]{2}/u.test(trimmed)) return true;
+  // 开头已带图标 Emoji（如 ✨ ⚡ 🎯 🛡️ 📺 🤖 🎬 🏠 等）
+  if (/^[\u{2600}-\u{27BF}\u{1F300}-\u{1FAFF}]/u.test(trimmed)) return true;
+  return false;
+}
+
 export function isProxyGroupType(type: string): boolean {
   const groupTypes = new Set([
     'Selector',
@@ -483,6 +494,35 @@ export function isProxyGroupType(type: string): boolean {
     'Smart',
   ]);
   return groupTypes.has(type);
+}
+
+/**
+ * 按照 Mihomo 启动配置（config.yaml 中 proxy-groups 的声明顺序）对策略组排序。
+ * Mihomo 的 GET /proxies JSON 键会按 Go map 字母序序列化，而内置 GLOBAL 策略组的
+ * `all` 列表严格保留了启动配置中的原始顺序；GLOBAL 本身置于末尾。
+ */
+export function sortProxyGroupsByConfigOrder(
+  proxies: Record<string, ProxyItem>,
+  groups: ProxyItem[]
+): ProxyItem[] {
+  const globalOrder = proxies.GLOBAL?.all || [];
+  const orderMap = new Map<string, number>();
+  globalOrder.forEach((name, idx) => {
+    if (!orderMap.has(name)) {
+      orderMap.set(name, idx);
+    }
+  });
+
+  return [...groups].sort((a, b) => {
+    if (a.name === 'GLOBAL') return 1;
+    if (b.name === 'GLOBAL') return -1;
+    const ia = orderMap.get(a.name);
+    const ib = orderMap.get(b.name);
+    if (ia !== undefined && ib !== undefined) return ia - ib;
+    if (ia !== undefined) return -1;
+    if (ib !== undefined) return 1;
+    return 0;
+  });
 }
 
 export function formatClockTime(date = new Date()): string {
